@@ -10,6 +10,7 @@ POST するだけで、実際に tasks.json へ書くのはこちらの仕事に
 
 127.0.0.1 にだけ待ち受ける。外部からは触れない。
 書き込むのはこのフォルダの tasks.json と backups/ の中だけ。
+/api/cal/* は Google カレンダーを直接操作する（gcal.py）。書いたあと calendar.json を取り直す。
 """
 import argparse
 import datetime
@@ -25,6 +26,8 @@ import threading
 import urllib.parse
 import time
 import webbrowser
+
+import gcal
 
 # ログイン時の自動起動は pythonw（ウィンドウなし）で動かす。そのとき標準出力が無く、
 # アクセスのたびに出るログで落ちてしまうので、捨て先をつないでおく。
@@ -100,7 +103,9 @@ class Sync:
        Claude に許すのは、そのスキルに要るツールだけ。"""
     lock = threading.Lock()
     TMP = ROOT / 'sync_tmp'
-    JOBS = {'auto': ['calendar', 'slack'], 'mission': ['mission'], 'eval': ['eval']}
+    # カレンダーは server.py 自身が同期する（gcal.loop）。Claude の calendar は手動の予備として残すが、auto には入れない。
+    # 両方が同時に動くと、同じタスクの予定を二重に作るため
+    JOBS = {'auto': ['slack'], 'mission': ['mission'], 'eval': ['eval']}
     PARTS = {
         'calendar': {
             'skill': 'taskboard-calendar', 'ask': 'カレンダー同期をして。',
@@ -149,6 +154,8 @@ class Sync:
             if not exe:
                 return {'ok': False, 'state': 'error', 'error': 'claude コマンドが見つかりません'}
             cls.busy = job
+            if job == 'auto':
+                gcal.kick()   # 「Claude で同期」を押したら、カレンダーもすぐ同期する
             cls.states[job] = {'state': 'running', 'startedAt': utc_now(), 'finishedAt': None,
                                'summary': '', 'trigger': trigger}
         threading.Thread(target=cls._run, args=(job, exe, extra), daemon=True).start()
@@ -250,7 +257,21 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _cal(self, fn, *args):
+        """カレンダーの操作（gcal.py）。失敗は ok: false と理由で返す"""
+        try:
+            self._json(200, dict(fn(*args), ok=True))
+        except gcal.CalError as e:
+            self._json(200, {'ok': False, 'error': str(e)})
+        except (KeyError, TypeError, ValueError) as e:
+            self._json(400, {'ok': False, 'error': f'bad request: {e}'})
+
     def do_GET(self):
+        if self.path.startswith('/api/cal/'):
+            u = urllib.parse.urlsplit(self.path)
+            q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
+            self._cal(gcal.handle_get, u.path, q)
+            return
         if self.path.split('?')[0] == '/api/ping':
             self._json(200, {'ok': True, 'mode': 'server', 'file': DATA.name})
             return
@@ -261,6 +282,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         super().do_GET()
 
     def do_POST(self):
+        if self.path.startswith('/api/cal/'):
+            try:
+                n = int(self.headers.get('Content-Length') or 0)
+                body = json.loads(self.rfile.read(n).decode('utf-8')) if 0 < n < 200000 else {}
+            except (ValueError, json.JSONDecodeError):
+                body = None
+            if not isinstance(body, dict):
+                self._json(400, {'ok': False, 'error': 'invalid json'})
+                return
+            self._cal(gcal.handle_post, self.path.split('?')[0], body)
+            return
         if self.path.split('?')[0] == '/api/sync':
             # 本文の job で仕事を選ぶ（auto / mission / eval。無ければ auto）。
             # {"from": "YYYY-MM-DD", "to": "YYYY-MM-DD"} があれば、その週もカレンダーに取り込む（画面で見ている週）
@@ -303,6 +335,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         try:
             rotate_backup()
             write_atomic(payload)
+            gcal.kick()   # タスクの時刻が変わっていればカレンダーへ
         except OSError as e:
             self._json(500, {'ok': False, 'error': str(e)})
             return
@@ -341,6 +374,7 @@ def main():
         if not a.no_browser:
             threading.Timer(0.6, lambda: webbrowser.open(url)).start()
         threading.Thread(target=Sync.timer, daemon=True).start()
+        threading.Thread(target=gcal.loop, daemon=True).start()   # カレンダーの同期。保存の3秒後と、3分ごと
         try:
             srv.serve_forever()
         except KeyboardInterrupt:

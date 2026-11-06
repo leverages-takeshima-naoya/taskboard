@@ -97,7 +97,8 @@ def iso_jst(date, hm):
     return f'{date}T{hm}:00+09:00'
 
 
-def cmd_plan(_a):
+def plan_ops():
+    """tasks.json と calendar.json を突き合わせて、カレンダーへの操作の並びを返す"""
     data = load(TASKS, {'tasks': [], 'projects': []})
     cal = load_cal()
     links = cal['links']
@@ -151,7 +152,11 @@ def cmd_plan(_a):
         if cur_s != f"{mv['date']}T{mv['start']}":
             ops.append({'op': 'move_event', 'eventId': eid, 'title': e.get('title', ''),
                         'startTime': want_s, 'endTime': want_e})
-    json.dump({'ops': ops}, sys.stdout, ensure_ascii=False, indent=2)
+    return ops
+
+
+def cmd_plan(_a):
+    json.dump({'ops': plan_ops()}, sys.stdout, ensure_ascii=False, indent=2)
     print()
 
 
@@ -242,7 +247,11 @@ def cmd_ingest(a):
         else:
             events.append({'id': e.get('id'), 'title': e.get('summary', '（無題）'), 'allDay': False,
                            'start': s.isoformat(), 'end': en.isoformat(), 'movable': movable(e),
-                           'colorId': e.get('colorId')})   # Google カレンダーで付けた色（無ければカレンダーの既定色）
+                           'colorId': e.get('colorId'),    # Google カレンダーで付けた色（無ければカレンダーの既定色）
+                           'own': bool((e.get('organizer') or {}).get('self')),   # 自分が主催
+                           # 画面から時刻や参加者を変えてよいか。主催者が「ゲストによる変更」を許していれば主催でなくても変えられる
+                           'canEdit': bool((e.get('organizer') or {}).get('self')) or bool(e.get('guestsCanModify')),
+                           'resp': my_response(e)})        # 自分の出欠。needsAction は未回答の招待
     # 取り込んだ範囲に居るはずなのに見つからない予定は、カレンダー側で消されたもの。
     # 報告するのは今回新たに消えたものだけ（前回までに報告済みのものは繰り返さない）
     gone = []
@@ -259,7 +268,7 @@ def cmd_ingest(a):
     events = sorted(keep + events, key=lambda x: x['start'])
     cal['events'] = events
     prev = cal.get('ranges') or ([cal['range']] if cal.get('range') else [])
-    merged = [r for r in prev if r['to'] >= old_limit] + ranges
+    merged = [r for r in prev if r['to'] >= old_limit and r not in ranges] + ranges   # 同じ範囲は重ねない
     cal['ranges'] = merged
     cal['range'] = ranges[0]   # 古い画面向けに残す
     cal['syncedAt'] = now_iso()
