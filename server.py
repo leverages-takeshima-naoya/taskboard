@@ -31,6 +31,7 @@ import webbrowser
 
 import gcal
 import inbox_sync
+from xml.sax.saxutils import escape as xml_escape
 
 # ログイン時の自動起動は pythonw（ウィンドウなし）で動かす。そのとき標準出力が無く、
 # アクセスのたびに出るログで落ちてしまうので、捨て先をつないでおく。
@@ -97,6 +98,62 @@ SKILLS = pathlib.Path.home() / '.claude' / 'skills'
 COMMON_TOOLS = ['Skill', 'ToolSearch', 'Read', 'Write(./sync_tmp/**)', 'Edit(./sync_tmp/**)']
 
 
+# --- Windows の通知 ----------------------------------------------------------
+# Slack の通知を切っても、inbox に入ったことと、拾うのが止まったことに気づけるようにする。
+# PowerShell から Windows の通知を出す。押すとボードが開く
+TOAST_PS = (
+    "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null;"
+    "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null;"
+    "$d = New-Object Windows.Data.Xml.Dom.XmlDocument; $d.LoadXml($env:TB_XML);"
+    "$t = [Windows.UI.Notifications.ToastNotification]::new($d);"
+    "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier("
+    "'{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe').Show($t)"
+)
+BOARD_URL = 'http://127.0.0.1:8777/index.html'
+
+
+def notify(title, body):
+    if os.name != 'nt':
+        return
+    xml = (f'<toast activationType="protocol" launch="{BOARD_URL}"><visual><binding template="ToastGeneric">'
+           f'<text>{xml_escape(title)}</text><text>{xml_escape(body)}</text></binding></visual></toast>')
+    try:
+        subprocess.Popen(['powershell', '-NoProfile', '-NonInteractive', '-Command', TOAST_PS],
+                         env={**os.environ, 'TB_XML': xml}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    except OSError:
+        pass
+
+
+KIND_NAMES = (('reply', '返信'), ('task', '作業'), ('watch', '見るだけ'))
+
+
+def inbox_ids():
+    try:
+        return {x['id'] for x in inbox_sync.load().get('items', [])}
+    except (OSError, ValueError, KeyError):
+        return set()
+
+
+def notify_added(before):
+    """同期の前後で inbox.json に増えた項目を、種類ごとの件数で知らせる。0件なら出さない"""
+    try:
+        items = [x for x in inbox_sync.load().get('items', []) if x['id'] not in before]
+    except (OSError, ValueError, KeyError):
+        return
+    if not items:
+        return
+    n = {k: sum(1 for x in items if (x.get('kind') or 'task') == k) for k, _ in KIND_NAMES}
+    parts = '・'.join(f'{name}{n[k]}' for k, name in KIND_NAMES if n[k])
+    notify(f'inbox に {len(items)} 件', parts + '\n' + '、'.join(x['title'] for x in items[:3]))
+
+
+def sync_error(summary):
+    """報告の「エラー：」行のうち「なし」でないもの"""
+    errs = [ln.split('：', 1)[1].strip() for ln in summary.splitlines() if ln.startswith('エラー：')]
+    return [e for e in errs if e != 'なし']
+
+
 class Sync:
     """Claude Code（コマンド版）に taskboard の同期スキルを頼む。
        仕事（job）は3つ。auto はカレンダーと Slack で、タイマー（平日 10:00〜19:00 の30分ごと）と
@@ -158,6 +215,11 @@ class Sync:
     # 失敗した依頼を30分ごとに作り直し続けないため。{依頼の id: 頼んだときの threadLast}
     auto_tried = {}
     AUTO_PLAN_MAX = 10   # 1回に並べる数
+    # 拾うのが止まったら知らせる。平日の拾う時間帯に、最後にうまくいった同期からこれ以上たったら1回だけ
+    STALE_AFTER = datetime.timedelta(minutes=65)
+    last_ok = datetime.datetime.now()   # 起動した直後に「止まっている」と出さないよう、起動時刻から数える
+    stale_told = False
+    inbox_before = set()
 
     @classmethod
     def status(cls, job='auto'):
@@ -186,6 +248,7 @@ class Sync:
                 return {'ok': False, 'state': 'error', 'error': 'claude コマンドが見つかりません'}
             cls.busy = job
             if job == 'auto':
+                cls.inbox_before = inbox_ids()
                 gcal.kick()   # 「Claude で同期」を押したら、カレンダーもすぐ同期する
             cls.states[job] = {'state': 'running', 'startedAt': utc_now(), 'finishedAt': None,
                                'summary': '', 'trigger': trigger}
@@ -264,8 +327,34 @@ class Sync:
             nxt = cls.waiting.pop(0) if cls.waiting else None
         if nxt:
             cls.start(*nxt)
+        if job == 'auto':
+            cls.after_auto(ok, summary)
         if job in ('auto', 'plan'):
             cls.auto_plans()
+
+    @classmethod
+    def after_auto(cls, ok, summary):
+        notify_added(cls.inbox_before)
+        errs = sync_error(summary)
+        if ok and not errs:
+            cls.last_ok, cls.stale_told = datetime.datetime.now(), False
+            return
+        why = errs[0] if errs else (summary.strip().splitlines() or ['理由が分かりません'])[-1]
+        notify('inbox の同期に失敗しました', why[:200])
+
+    @classmethod
+    def watch_stale(cls, now):
+        """平日の拾う時間帯に、しばらく同期がうまくいっていなければ知らせる"""
+        working = (now.weekday() in cls.AUTO_DAYS
+                   and cls.AUTO_FROM <= (now.hour, now.minute) <= (cls.AUTO_TO[0], cls.AUTO_TO[1] + 30))
+        if not working:
+            # 夜や週末をまたいだぶんは数えない。次の朝の最初の同期から数え直す
+            cls.last_ok = max(cls.last_ok, now)
+            return
+        if not cls.stale_told and now - cls.last_ok > cls.STALE_AFTER:
+            cls.stale_told = True
+            mins = int((now - cls.last_ok).total_seconds() // 60)
+            notify('inbox の同期が止まっています', f'{mins}分、Slack の依頼を拾えていません。ボードの同期の結果を見てください')
 
     @classmethod
     def auto_plans(cls):
@@ -322,6 +411,7 @@ class Sync:
                     and cls.AUTO_FROM <= (now.hour, now.minute) <= cls.AUTO_TO and slot != last):
                 last = slot
                 cls.start('auto', trigger='timer')
+            cls.watch_stale(now)
             time.sleep(20)
 
 
