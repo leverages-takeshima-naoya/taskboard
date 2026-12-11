@@ -209,7 +209,10 @@ class Sync:
     @classmethod
     def _part(cls, exe, name, extra):
         part = cls.PARTS[name]
-        env = {**os.environ, 'PYTHONIOENCODING': 'utf-8'}
+        # ログイン時に pythonw で裏起動すると、Claude の Bash では python が Microsoft Store の仮エイリアスに
+        # 当たって動かない（12/8〜12/11 に Slack の依頼を拾えなかった）。この server を動かしている python を先に探させる
+        env = {**os.environ, 'PYTHONIOENCODING': 'utf-8',
+               'PATH': str(pathlib.Path(sys.executable).parent) + os.pathsep + os.environ.get('PATH', '')}
         args = [exe, '-p', '--output-format', 'text', '--allowedTools', *COMMON_TOOLS, *part['tools']]
         model = cls.model_of(part['skill'])
         if model:
