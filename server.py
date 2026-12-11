@@ -11,6 +11,7 @@ POST するだけで、実際に tasks.json へ書くのはこちらの仕事に
 127.0.0.1 にだけ待ち受ける。外部からは触れない。
 書き込むのはこのフォルダの tasks.json と backups/ の中だけ。
 ほかに、Claude に渡すもの（依頼の詳細に書いたコメント）を sync_tmp/ に置く。
+/api/cal/* は Google カレンダーを直接操作する（gcal.py）。書いたあと calendar.json を取り直す。
 """
 import argparse
 import datetime
@@ -27,6 +28,10 @@ import threading
 import urllib.parse
 import time
 import webbrowser
+
+import gcal
+import inbox_sync
+from xml.sax.saxutils import escape as xml_escape
 
 # ログイン時の自動起動は pythonw（ウィンドウなし）で動かす。そのとき標準出力が無く、
 # アクセスのたびに出るログで落ちてしまうので、捨て先をつないでおく。
@@ -93,6 +98,62 @@ SKILLS = pathlib.Path.home() / '.claude' / 'skills'
 COMMON_TOOLS = ['Skill', 'ToolSearch', 'Read', 'Write(./sync_tmp/**)', 'Edit(./sync_tmp/**)']
 
 
+# --- Windows の通知 ----------------------------------------------------------
+# Slack の通知を切っても、inbox に入ったことと、拾うのが止まったことに気づけるようにする。
+# PowerShell から Windows の通知を出す。押すとボードが開く
+TOAST_PS = (
+    "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null;"
+    "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null;"
+    "$d = New-Object Windows.Data.Xml.Dom.XmlDocument; $d.LoadXml($env:TB_XML);"
+    "$t = [Windows.UI.Notifications.ToastNotification]::new($d);"
+    "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier("
+    "'{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe').Show($t)"
+)
+BOARD_URL = 'http://127.0.0.1:8777/index.html'
+
+
+def notify(title, body):
+    if os.name != 'nt':
+        return
+    xml = (f'<toast activationType="protocol" launch="{BOARD_URL}"><visual><binding template="ToastGeneric">'
+           f'<text>{xml_escape(title)}</text><text>{xml_escape(body)}</text></binding></visual></toast>')
+    try:
+        subprocess.Popen(['powershell', '-NoProfile', '-NonInteractive', '-Command', TOAST_PS],
+                         env={**os.environ, 'TB_XML': xml}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    except OSError:
+        pass
+
+
+KIND_NAMES = (('reply', '返信'), ('task', '作業'), ('watch', '見るだけ'))
+
+
+def inbox_ids():
+    try:
+        return {x['id'] for x in inbox_sync.load().get('items', [])}
+    except (OSError, ValueError, KeyError):
+        return set()
+
+
+def notify_added(before):
+    """同期の前後で inbox.json に増えた項目を、種類ごとの件数で知らせる。0件なら出さない"""
+    try:
+        items = [x for x in inbox_sync.load().get('items', []) if x['id'] not in before]
+    except (OSError, ValueError, KeyError):
+        return
+    if not items:
+        return
+    n = {k: sum(1 for x in items if (x.get('kind') or 'task') == k) for k, _ in KIND_NAMES}
+    parts = '・'.join(f'{name}{n[k]}' for k, name in KIND_NAMES if n[k])
+    notify(f'inbox に {len(items)} 件', parts + '\n' + '、'.join(x['title'] for x in items[:3]))
+
+
+def sync_error(summary):
+    """報告の「エラー：」行のうち「なし」でないもの"""
+    errs = [ln.split('：', 1)[1].strip() for ln in summary.splitlines() if ln.startswith('エラー：')]
+    return [e for e in errs if e != 'なし']
+
+
 class Sync:
     """Claude Code（コマンド版）に taskboard の同期スキルを頼む。
        仕事（job）は3つ。auto はカレンダーと Slack で、タイマー（平日 10:00〜19:00 の30分ごと）と
@@ -103,7 +164,9 @@ class Sync:
        Claude に許すのは、そのスキルに要るツールだけ。"""
     lock = threading.Lock()
     TMP = ROOT / 'sync_tmp'
-    JOBS = {'auto': ['calendar', 'slack'], 'mission': ['mission'], 'eval': ['eval'], 'plan': ['plan']}
+    # カレンダーは server.py 自身が同期する（gcal.loop）。Claude の calendar は手動の予備として残すが、auto には入れない。
+    # 両方が同時に動くと、同じタスクの予定を二重に作るため
+    JOBS = {'auto': ['slack'], 'mission': ['mission'], 'eval': ['eval'], 'plan': ['plan']}
     PARTS = {
         'calendar': {
             'skill': 'taskboard-calendar', 'ask': 'カレンダー同期をして。',
@@ -148,6 +211,15 @@ class Sync:
     # 方針は依頼ごと。ほかの仕事が動いている間に頼まれたら waiting に並べ、終わったら順に回す
     waiting = []      # [(job, extra, trigger)]
     plans = {}        # {依頼の id: {'state': queued / running / done / error, 'at', 'error'}}
+    # 返信で済む依頼には、頼まれなくても返信案を作る（auto_plans）。同じ状態で2回は頼まない。
+    # 失敗した依頼を30分ごとに作り直し続けないため。{依頼の id: 頼んだときの threadLast}
+    auto_tried = {}
+    AUTO_PLAN_MAX = 10   # 1回に並べる数
+    # 拾うのが止まったら知らせる。平日の拾う時間帯に、最後にうまくいった同期からこれ以上たったら1回だけ
+    STALE_AFTER = datetime.timedelta(minutes=65)
+    last_ok = datetime.datetime.now()   # 起動した直後に「止まっている」と出さないよう、起動時刻から数える
+    stale_told = False
+    inbox_before = set()
 
     @classmethod
     def status(cls, job='auto'):
@@ -160,6 +232,11 @@ class Sync:
             return {'ok': False, 'state': 'error', 'error': f'知らない仕事です: {job}'}
         with cls.lock:
             if cls.busy:
+                if job == 'auto' and trigger == 'timer' and cls.busy == 'plan':
+                    # 返信案づくりが続いても、30分ごとの拾い上げは飛ばさない。今の1件が終わったら先に回す
+                    if all(w[0] != 'auto' for w in cls.waiting):
+                        cls.waiting.insert(0, (job, extra, trigger))
+                    return {'ok': True, 'state': 'queued', 'job': job, 'busy': cls.busy}
                 if job == 'plan':
                     if all(w[1] != extra for w in cls.waiting):
                         cls.waiting.append((job, extra, trigger))
@@ -170,6 +247,9 @@ class Sync:
             if not exe:
                 return {'ok': False, 'state': 'error', 'error': 'claude コマンドが見つかりません'}
             cls.busy = job
+            if job == 'auto':
+                cls.inbox_before = inbox_ids()
+                gcal.kick()   # 「Claude で同期」を押したら、カレンダーもすぐ同期する
             cls.states[job] = {'state': 'running', 'startedAt': utc_now(), 'finishedAt': None,
                                'summary': '', 'trigger': trigger}
             if job == 'plan':
@@ -192,7 +272,10 @@ class Sync:
     @classmethod
     def _part(cls, exe, name, extra):
         part = cls.PARTS[name]
-        env = {**os.environ, 'PYTHONIOENCODING': 'utf-8'}
+        # ログイン時に pythonw で裏起動すると、Claude の Bash では python が Microsoft Store の仮エイリアスに
+        # 当たって動かない（12/8〜12/11 に Slack の依頼を拾えなかった）。この server を動かしている python を先に探させる
+        env = {**os.environ, 'PYTHONIOENCODING': 'utf-8',
+               'PATH': str(pathlib.Path(sys.executable).parent) + os.pathsep + os.environ.get('PATH', '')}
         args = [exe, '-p', '--output-format', 'text', '--allowedTools', *COMMON_TOOLS, *part['tools']]
         model = cls.model_of(part['skill'])
         if model:
@@ -244,9 +327,68 @@ class Sync:
             nxt = cls.waiting.pop(0) if cls.waiting else None
         if nxt:
             cls.start(*nxt)
+        if job == 'auto':
+            cls.after_auto(ok, summary)
+        if job in ('auto', 'plan'):
+            cls.auto_plans()
 
     @classmethod
-    def plan(cls, iid, talk):
+    def after_auto(cls, ok, summary):
+        notify_added(cls.inbox_before)
+        errs = sync_error(summary)
+        if ok and not errs:
+            cls.last_ok, cls.stale_told = datetime.datetime.now(), False
+            return
+        why = errs[0] if errs else (summary.strip().splitlines() or ['理由が分かりません'])[-1]
+        notify('inbox の同期に失敗しました', why[:200])
+
+    @classmethod
+    def watch_stale(cls, now):
+        """平日の拾う時間帯に、しばらく同期がうまくいっていなければ知らせる"""
+        working = (now.weekday() in cls.AUTO_DAYS
+                   and cls.AUTO_FROM <= (now.hour, now.minute) <= (cls.AUTO_TO[0], cls.AUTO_TO[1] + 30))
+        if not working:
+            # 夜や週末をまたいだぶんは数えない。次の朝の最初の同期から数え直す
+            cls.last_ok = max(cls.last_ok, now)
+            return
+        if not cls.stale_told and now - cls.last_ok > cls.STALE_AFTER:
+            cls.stale_told = True
+            mins = int((now - cls.last_ok).total_seconds() // 60)
+            notify('inbox の同期が止まっています', f'{mins}分、Slack の依頼を拾えていません。ボードの同期の結果を見てください')
+
+    @classmethod
+    def auto_plans(cls):
+        """返信で済む依頼のうち、返信案がまだ無いもの・スレッドが進んで古くなったものに、返信案を頼む。
+           拾った直後（auto のあと）と、方針が1件できるたびに見る"""
+        try:
+            doc, board = inbox_sync.load(), inbox_sync.load_board()
+        except (OSError, ValueError):
+            return
+        left = {y.get('id'): y for y in board.get('inbox', [])}
+        gone = set(board.get('inboxSeen', [])) - set(left)
+        since = (datetime.datetime.now(datetime.timezone.utc)
+                 - datetime.timedelta(days=inbox_sync.FRESH_DAYS)).isoformat()[:19]
+        want = []
+        for x in doc.get('items', []):
+            if x.get('src') != 'intake' or x.get('replied') or x['id'] in gone or x.get('receivedAt', '') < since:
+                continue
+            mine = left.get(x['id'], {})
+            if (mine.get('kind') or x.get('kind')) != 'reply':
+                continue
+            if x.get('plans') and not inbox_sync.stale(x):
+                continue
+            key = x.get('threadLast') or 'first'
+            with cls.lock:
+                st = cls.plans.get(x['id'], {}).get('state')
+                if st in ('queued', 'running') or cls.auto_tried.get(x['id']) == key:
+                    continue
+                cls.auto_tried[x['id']] = key
+            want.append((x['id'], mine.get('talk') or []))
+        for iid, talk in want[:cls.AUTO_PLAN_MAX]:
+            cls.plan(iid, talk, trigger='auto')
+
+    @classmethod
+    def plan(cls, iid, talk, trigger='manual'):
         """依頼の詳細から方針を頼む。竹島のコメント（talk）は sync_tmp/plan-<id>.json に置き、
            Claude が inbox_sync.py plan-get で読む"""
         if not re.fullmatch(r'[\w.-]{1,120}', iid or ''):
@@ -256,7 +398,7 @@ class Sync:
                 for t in (talk if isinstance(talk, list) else []) if isinstance(t, dict) and t.get('text')][-50:]
         (cls.TMP / f'plan-{iid}.json').write_text(json.dumps({'id': iid, 'talk': talk}, ensure_ascii=False),
                                                   encoding='utf-8')
-        return cls.start('plan', iid)
+        return cls.start('plan', iid, trigger)
 
     @classmethod
     def timer(cls):
@@ -269,6 +411,7 @@ class Sync:
                     and cls.AUTO_FROM <= (now.hour, now.minute) <= cls.AUTO_TO and slot != last):
                 last = slot
                 cls.start('auto', trigger='timer')
+            cls.watch_stale(now)
             time.sleep(20)
 
 
@@ -294,7 +437,21 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _cal(self, fn, *args):
+        """カレンダーの操作（gcal.py）。失敗は ok: false と理由で返す"""
+        try:
+            self._json(200, dict(fn(*args), ok=True))
+        except gcal.CalError as e:
+            self._json(200, {'ok': False, 'error': str(e)})
+        except (KeyError, TypeError, ValueError) as e:
+            self._json(400, {'ok': False, 'error': f'bad request: {e}'})
+
     def do_GET(self):
+        if self.path.startswith('/api/cal/'):
+            u = urllib.parse.urlsplit(self.path)
+            q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
+            self._cal(gcal.handle_get, u.path, q)
+            return
         if self.path.split('?')[0] == '/api/ping':
             self._json(200, {'ok': True, 'mode': 'server', 'file': DATA.name})
             return
@@ -309,6 +466,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         super().do_GET()
 
     def do_POST(self):
+        if self.path.startswith('/api/cal/'):
+            try:
+                n = int(self.headers.get('Content-Length') or 0)
+                body = json.loads(self.rfile.read(n).decode('utf-8')) if 0 < n < 200000 else {}
+            except (ValueError, json.JSONDecodeError):
+                body = None
+            if not isinstance(body, dict):
+                self._json(400, {'ok': False, 'error': 'invalid json'})
+                return
+            self._cal(gcal.handle_post, self.path.split('?')[0], body)
+            return
         if self.path.split('?')[0] == '/api/sync':
             # 本文の job で仕事を選ぶ（auto / mission / eval。無ければ auto）。
             # {"from": "YYYY-MM-DD", "to": "YYYY-MM-DD"} があれば、その週もカレンダーに取り込む（画面で見ている週）
@@ -362,6 +530,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         try:
             rotate_backup()
             write_atomic(payload)
+            gcal.kick()   # タスクの時刻が変わっていればカレンダーへ
         except OSError as e:
             self._json(500, {'ok': False, 'error': str(e)})
             return
@@ -400,6 +569,7 @@ def main():
         if not a.no_browser:
             threading.Timer(0.6, lambda: webbrowser.open(url)).start()
         threading.Thread(target=Sync.timer, daemon=True).start()
+        threading.Thread(target=gcal.loop, daemon=True).start()   # カレンダーの同期。保存の3秒後と、3分ごと
         try:
             srv.serve_forever()
         except KeyboardInterrupt:

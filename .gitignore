@@ -2,6 +2,7 @@
 tasks.json
 calendar.json
 inbox.json
+done.json
 backups/
 sync.log
 sync-*.log
@@ -13,3 +14,4 @@ __pycache__/
 missions.json
 episodes.json
 evaluation.json
+rooms.json
