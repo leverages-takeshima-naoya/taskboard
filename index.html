@@ -4854,6 +4854,7 @@ function renderInbox(el){
         '<select data-ibf="snooze" data-id="' + id + '" title="選んだ日まで inbox から隠す">' + ibSnoozeOpts(x) + '</select>' +
         '<button class="ib-go" data-ibgo="' + id + '"' + (x.pid ? '' : ' disabled') + '>' +
           (x.parent ? 'サブタスクにする' : '移す') + '</button>' +
+        '<button class="ib-go" data-ibdone="' + id + '" title="タスクにせず片付いたもの。完了タスクとして残す">完了</button>' +
       '</div>' +
       sgRow +
       (x.src === 'intake' && ibOpen === x.id ? ibDetailHTML(x) : '') +
@@ -4893,7 +4894,7 @@ function renderInbox(el){
     secs +
     '<div class="ib-keys"><span><kbd>↑</kbd> <kbd>↓</kbd> 選ぶ</span>' +
       '<span><kbd>1</kbd> 返信はコピー・作業は提案（なければ選んだ先）へ移す・見るだけは見た</span>' +
-      '<span><kbd>2</kbd> 消す</span><span><kbd>3</kbd> スヌーズ</span><span><kbd>Space</kbd> 依頼の詳細</span>' +
+      '<span><kbd>2</kbd> 消す</span><span><kbd>3</kbd> スヌーズ</span><span><kbd>4</kbd> 作業を完了</span><span><kbd>Space</kbd> 依頼の詳細</span>' +
       '<span><kbd>P</kbd> プロジェクト</span><span><kbd>Shift</kbd>+<kbd>D</kbd> 期日</span><span><kbd>E</kbd> 工数</span>' +
       '<span><kbd>X</kbd> 提案を消す</span><span><kbd>C</kbd> 追加</span>' + keyMove + '</div>' +
     '<div class="ib-hint">返信には、拾った時点で Claude が返信案を付け、スレッドが進んだら作り直します。返信すると消えます。<br>' +
@@ -5189,6 +5190,40 @@ function inboxDismiss(id){
   const x = S.inbox.find(y => y.id === id); if(!x || !ibSuggest(x)) return;
   x.sgOff = true; save(); renderList();
 }
+/* 作業の依頼を、タスクにせずその場で片付けたとき。消さずに完了タスクとして残す（評価エピソード集めの材料になる）。
+   行き先は 選んだプロジェクト → 提案のプロジェクト → その他。親タスクがあれば完了のサブタスクにする */
+function inboxDone(id){
+  const x = S.inbox.find(y => y.id === id); if(!x) return;
+  const at = S.inbox.indexOf(x), sg = ibSuggest(x);
+  let p = projById(x.pid) || (sg && sg.p) || S.projects.find(y => y.name === INBOX_FALLBACK);
+  if(!p){
+    p = {id: uid('p_'), name: INBOX_FALLBACK, color: '', sections: [{id: uid('s_'), name: STATUS[0][1]}]};
+    S.projects.push(p);
+  }
+  const parent = x.pid ? (x.parent ? taskById(x.parent) : null) : (sg && sg.parent) || null;
+  inboxTake(id);
+  let undo;
+  if(parent){
+    const k = {id: uid('k_'), title: x.title, done: true, due: x.due || '', estimate: normEstimate(x.estimate), schedule: null};
+    parent.subtasks.push(k);
+    ibAttach(parent, x);
+    undo = () => { parent.subtasks = parent.subtasks.filter(s => s !== k); if(parent.intakes) parent.intakes.pop(); };
+  }else{
+    const t = addTask(p.id, ensureStatusSection(p, STATUS[0][1]).id, x.title);
+    if(t){
+      t.due = x.due || ''; t.estimate = normEstimate(x.estimate);
+      if(x.url) t.url = x.url;
+      if(x.src === 'intake') t.notes = x.from + (x.chName ? '（' + x.chName + '）' : '') + '\n' + (x.quote || '');
+      ibAttach(t, x);
+      setStatus(t, 'done');
+    }
+    undo = () => { S.tasks = S.tasks.filter(y => y !== t); };
+  }
+  save(); renderSide(); renderList();
+  toast('「' + x.title + '」を完了にして ' + (parent ? '「' + parent.title + '」' : p.name) + ' に残しました', '元に戻す', () => {
+    undo(); S.inbox.splice(Math.min(at, S.inbox.length), 0, x); save(); renderSide(); renderList();
+  });
+}
 function inboxTake(id){
   const i = S.inbox.findIndex(x => x.id === id);
   return i < 0 ? null : S.inbox.splice(i, 1)[0];
@@ -5236,6 +5271,7 @@ list.addEventListener('click', e => {
   const b = e.target.closest('button');
   const d = b ? b.dataset : {};
   if(d.ibgo){ inboxMove(d.ibgo); return; }
+  if(d.ibdone){ inboxDone(d.ibdone); return; }
   if(d.ibsg){ inboxAccept(d.ibsg); return; }
   if(d.ibsgno){ inboxDismiss(d.ibsgno); return; }
   if(d.iball){ inboxAcceptAll(); return; }
@@ -5315,6 +5351,7 @@ document.addEventListener('keydown', e => {
     ibFocus(next);
   }
   else if(k === '2'){ e.preventDefault(); inboxDelete(x.id); ibFocus(next); }
+  else if(k === '4' && ibKind(x) === 'task'){ e.preventDefault(); inboxDone(x.id); ibFocus(next); }
   else if(k === '3' || k === 'h') chip('snooze');
   else if(k === ' ' && x.src === 'intake'){ e.preventDefault(); ibToggle(x.id); }
   else if(k === 'p') chip('pid');
