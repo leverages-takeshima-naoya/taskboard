@@ -770,6 +770,20 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .ib-empty pre{margin:6px 0 0;padding:8px 14px;border-radius:var(--radius);background:var(--sunk);color:var(--ink2);
   font-family:var(--f);font-size:12.5px;line-height:1.7;text-align:left}
 .ib-bar{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+/* 作業・返信・見るだけのタブ。拾った時点で Claude が分け、画面で R・T・W で移せる */
+.ib-tabs{display:flex;gap:4px;margin-bottom:12px;border-bottom:1px solid var(--line2)}
+.ib-tab{height:32px;padding:0 12px;font-size:13px;color:var(--ink2);border-bottom:2px solid transparent;margin-bottom:-1px;
+  display:inline-flex;align-items:center;gap:8px}
+.ib-tab span{font-size:12px;color:var(--ink3);font-variant-numeric:tabular-nums}
+.ib-tab:hover{color:var(--ink)}
+.ib-tab.on{color:var(--ink);font-weight:500;border-bottom-color:var(--ink)}
+.ib-rp{margin:8px 0 4px 6px;display:flex;flex-direction:column;gap:8px;max-width:760px}
+.ib-rp-st{font-size:12px;color:var(--ink3)}
+.ib-rp-st.warn{color:var(--amber)}
+.ib-reply.old{opacity:.6}
+.ib-kind{height:24px;padding:0 8px;border-radius:5px;font-size:12px;color:var(--ink3)}
+.ib-kind:hover{background:var(--sunk);color:var(--ink2)}
+.ib-due{font-size:12px;color:var(--ink2);font-variant-numeric:tabular-nums}
 .ib-bar .n{color:var(--ink3);font-size:12px}
 .ib-all{margin-left:auto;height:28px;padding:0 12px;border-radius:var(--radius);background:var(--accent);color:var(--on-accent);
   font-size:12.5px;font-weight:500}
@@ -1725,7 +1739,7 @@ function renderSide(){
   /* 週は「画面」なので、開いている間は週だけを選んだ状態に見せる（プロジェクトの絞り込みは残る） */
   const inWeek = UI.view === 'week' && !isPage(UI.project);
   const wk = weekDays();
-  ibAwakeN = ibShown().length;
+  ibAwakeN = ibCount();
   $('#viewList').innerHTML = `<div class="prow${UI.project===INBOX_P?' on':''}">
       <button class="pitem" data-p="${INBOX_P}">
         <span class="swatch ib-swatch"></span>
@@ -3717,7 +3731,7 @@ function renderWeek(){
   const hrs = list => showHours(list.reduce((a, u) => a + uMins(u) / 60, 0));
 
   const q = (UI.q || '').toLowerCase();
-  const ibs = ibShown().filter(x => !q || x.title.toLowerCase().includes(q));
+  const ibs = ibShown('task').filter(x => !q || x.title.toLowerCase().includes(q));
   let bar = '<div class="wk-bar" data-wbar="1">' +
     (ibs.length
       ? '<div class="wk-bar-h">inbox<span>' + ibs.length + '件</span></div>' +
@@ -4517,9 +4531,18 @@ async function loadInbox(){
   for(const it of (doc && Array.isArray(doc.items) ? doc.items : []))
     if(it && it.id && it.src === 'intake')
       IB_DOC[it.id] = {summary: it.summary || '', context: Array.isArray(it.context) ? it.context : [],
-                       plans: Array.isArray(it.plans) ? it.plans : []};
+                       plans: Array.isArray(it.plans) ? it.plans : [], kind: it.kind || 'task',
+                       threadLast: it.threadLast || ''};
   if((JSON.stringify(IB_SUGGEST) !== prev || [...IB_REPLIED].join() !== prevR || JSON.stringify(IB_DOC) !== prevD)
      && UI.project === INBOX_P) renderList();
+  /* 返信待ちの依頼は、返信したら片付ける。作業が残る一次返信なら、Claude が先に作業の側へ移している */
+  const replied = S.inbox.filter(x => IB_REPLIED.has(x.id) && ibKind(x) === 'reply');
+  if(replied.length){
+    for(const x of replied) S.inbox.splice(S.inbox.indexOf(x), 1);
+    save(); renderSide();
+    if(UI.project === INBOX_P) renderList();
+    toast('返信した ' + replied.length + ' 件を返信待ちから外しました');
+  }
   const seen = new Set(S.inboxSeen);
   let n = 0;
   for(const it of (doc && Array.isArray(doc.items) ? doc.items : [])){
@@ -4773,9 +4796,11 @@ function renderInbox(el){
     const d = new Date(iso);
     return isNaN(d) ? '' : (d.getMonth() + 1) + '/' + d.getDate() + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
   };
-  const shown = ibList(), nAwake = ibShown().length, nSnz = S.inbox.length - nAwake;
+  const shown = ibList(), nAwake = ibShown().length;
+  const nSnz = S.inbox.filter(x => !ibAwake(x) && ibKind(x) === ibTab).length;
   if(!shown.some(x => x.id === ibCur)) ibCur = shown.length ? shown[0].id : '';
   const rows = shown.map(x => {
+    if(ibKind(x) !== 'task') return ibRowLite(x, when);
     const id = esc(x.id);
     const projOpts = '<option value="">プロジェクト</option>' + S.projects.map(p =>
       '<option value="' + esc(p.id) + '"' + (x.pid === p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>').join('');
@@ -4841,18 +4866,27 @@ function renderInbox(el){
   }
   /* 書きかけのコメント欄にいたら、描き直したあとも同じ欄に戻す（同期で inbox.json が変わると描き直すため） */
   const typing = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.ibcm;
-  el.innerHTML = '<div class="ib">' +
-    '<div class="ib-bar"><span class="n">' + nAwake + '件・振り分け待ち</span>' +
+  const tabs = '<div class="ib-tabs">' + IB_TABS.map(t => '<button class="ib-tab' + (ibTab === t[0] ? ' on' : '') +
+    '" data-ibtab="' + t[0] + '">' + t[1] + '<span>' + ibShown(t[0]).length + '</span></button>').join('') + '</div>';
+  const keyMove = '<span><kbd>T</kbd> 作業へ</span><span><kbd>R</kbd> 返信へ</span><span><kbd>W</kbd> 見るだけへ</span>';
+  el.innerHTML = '<div class="ib">' + tabs +
+    '<div class="ib-bar"><span class="n">' + nAwake + ({task: '件・振り分け待ち', reply: '件・返信待ち', watch: '件・見るだけ'})[ibTab] + '</span>' +
       (nSnz ? '<button class="ib-snz' + (ibSnzOpen ? ' on' : '') + '" data-ibsnz="1">スヌーズ中 ' + nSnz + '件</button>' : '') +
       (nSg ? '<button class="ib-all" data-iball="1">提案をまとめて移す（' + nSg + '）</button>' : '') + '</div>' +
-    '<div class="ib-add"><input id="ibAdd" placeholder="＋ inbox に追加（Enter）"></div>' +
-    (nAwake ? '' : '<div class="ib-none">振り分け待ちはありません</div>') +
+    (ibTab === 'task' ? '<div class="ib-add"><input id="ibAdd" placeholder="＋ inbox に追加（Enter）"></div>' : '') +
+    (nAwake ? '' : '<div class="ib-none">' + ({task: '振り分け待ちはありません', reply: '返信待ちはありません',
+      watch: '見るだけのものはありません'})[ibTab] + '</div>') +
     rows +
-    ('<div class="ib-keys"><span><kbd>↑</kbd> <kbd>↓</kbd> 選ぶ</span><span><kbd>1</kbd> 提案（なければ選んだ先）へ移す</span>' +
+    (ibTab === 'reply' ? '<div class="ib-keys"><span><kbd>↑</kbd> <kbd>↓</kbd> 選ぶ</span><span><kbd>1</kbd> 返信案をコピー</span>' +
+      '<span><kbd>2</kbd> 消す</span><span><kbd>3</kbd> スヌーズ</span><span><kbd>Space</kbd> 依頼の詳細</span>' + keyMove + '</div>' +
+      '<div class="ib-hint">返信で済む依頼です。拾った時点で Claude が返信案を作り、スレッドが進んだら作り直します。返信すると、ここから消えます。</div>'
+    : ibTab === 'watch' ? '<div class="ib-keys"><span><kbd>↑</kbd> <kbd>↓</kbd> 選ぶ</span><span><kbd>1</kbd> 見た</span>' +
+      '<span><kbd>3</kbd> スヌーズ</span><span><kbd>Space</kbd> 依頼の詳細</span>' + keyMove + '</div>'
+    : '<div class="ib-keys"><span><kbd>↑</kbd> <kbd>↓</kbd> 選ぶ</span><span><kbd>1</kbd> 提案（なければ選んだ先）へ移す</span>' +
       '<span><kbd>2</kbd> 消す</span><span><kbd>3</kbd> スヌーズ</span><span><kbd>Space</kbd> 依頼の詳細</span>' +
       '<span><kbd>P</kbd> プロジェクト</span><span><kbd>Shift</kbd>+<kbd>D</kbd> 期日</span><span><kbd>E</kbd> 工数</span>' +
-      '<span><kbd>X</kbd> 提案を消す</span><span><kbd>C</kbd> 追加</span></div>') +
-    '<div class="ib-hint">「移す」でプロジェクトの「未着手」へ。親タスクも選ぶとサブタスクになります。</div>' +
+      '<span><kbd>X</kbd> 提案を消す</span><span><kbd>C</kbd> 追加</span>' + keyMove + '</div>' +
+    '<div class="ib-hint">「移す」でプロジェクトの「未着手」へ。親タスクも選ぶとサブタスクになります。</div>') +
     '</div>';
   const back = typing && el.querySelector('[data-ibcm="' + CSS.escape(typing) + '"]');
   if(back){ back.focus({preventScroll: true}); back.setSelectionRange(back.value.length, back.value.length); }
@@ -4861,10 +4895,83 @@ function renderInbox(el){
 /* スヌーズ … 選んだ日（snooze）の前日まで inbox から隠し、その日になったら戻す。
    隠している間はサイドバーの件数と週の inbox にも出さない */
 function ibAwake(x){ return !x.snooze || x.snooze <= todayISO(); }
-function ibShown(){ return S.inbox.filter(ibAwake); }
+/* 種類。作業（task）・返信で済む（reply）・見るだけ（watch）。拾った時点で Claude が決め（inbox.json の kind）、
+   画面で移したら x.kind が勝つ。移した記録は x.kindLog に残し、拾う基準の見直しに使う */
+let ibTab = 'task';
+const IB_TABS = [['task', '作業'], ['reply', '返信'], ['watch', '見るだけ']];
+function ibKind(x){ return x.kind || (x.src === 'intake' && IB_DOC[x.id] && IB_DOC[x.id].kind) || 'task'; }
+function ibShown(tab){ const k = tab || ibTab; return S.inbox.filter(x => ibAwake(x) && ibKind(x) === k); }
+/* サイドバーの件数。見るだけは数えない */
+function ibCount(){ return S.inbox.filter(x => ibAwake(x) && ibKind(x) !== 'watch').length; }
+/* 返信案を作ったあとに、スレッドで自分以外が発言したか。threadLast は30分ごとの同期で Claude が入れる */
+function ibStale(id){
+  const d = IB_DOC[id]; if(!d || !d.plans.length || !d.threadLast) return false;
+  const p = d.plans[d.plans.length - 1];
+  return +d.threadLast > (+(p.threadTs || 0) || +(String(id).split('-')[2] || 0));
+}
+function ibSetKind(x, to){
+  const was = x.kind, from = ibKind(x);
+  if(from === to) return;
+  (x.kindLog = x.kindLog || []).push({from, to, at: new Date().toISOString()});
+  x.kind = to; save(); renderSide(); renderList();
+  const name = (IB_TABS.find(t => t[0] === to) || [])[1];
+  toast('「' + x.title + '」を' + name + 'に移しました', '元に戻す', () => {
+    x.kind = was; x.kindLog.pop(); save(); renderSide(); renderList();
+  });
+  /* 返信に移したら、返信案が無ければすぐ作る */
+  const d = IB_DOC[x.id];
+  if(to === 'reply' && x.src === 'intake' && !(d && d.plans.length) && !ibPlanBusy(x.id)) ibAskPlan(x);
+}
+function ibCopyReply(id){
+  const d = IB_DOC[id], p = d && d.plans[d.plans.length - 1]; if(!p || !p.reply) return;
+  if(ibStale(id) && !confirm('この返信案を作ったあとに、スレッドで新しい発言がありました。古い案のままコピーしますか？')) return;
+  if(navigator.clipboard) navigator.clipboard.writeText(p.reply).then(() => toast('返信案をコピーしました'), () => {});
+}
+/* 返信・見るだけの行。プロジェクトや工数は持たないので、行き先の欄は出さない */
+function ibRowLite(x, when){
+  const id = esc(x.id), k = ibKind(x), d = IB_DOC[x.id] || {plans: []};
+  const last = d.plans[d.plans.length - 1], busy = ibPlanBusy(x.id), old = ibStale(x.id);
+  let body = '';
+  if(k === 'reply' && x.src === 'intake'){
+    const st = busy ? '<span class="ib-rp-st">' + (old ? 'スレッドが進んだので作り直しています' : '返信案を作っています') + '</span>'
+      : old ? '<span class="ib-rp-st warn">スレッドが進んでいます。下の案は古いかもしれません</span>' +
+              '<button class="ib-plan-go" data-ibplan="' + id + '">作り直す</button>'
+      : !last ? '<span class="ib-rp-st">返信案はまだありません</span><button class="ib-plan-go" data-ibplan="' + id + '">作る</button>' : '';
+    body = '<div class="ib-rp">' + (st ? '<div class="ib-line">' + st + '</div>' : '') +
+      (last && last.questions && last.questions.length ? '<div class="ib-q"><b>送る前に決めること</b><ol>' +
+        last.questions.map(q => '<li>' + esc(q) + '</li>').join('') + '</ol></div>' : '') +
+      (last && last.reply && ibOpen !== x.id ? '<pre class="ib-reply' + (old ? ' old' : '') + '">' + esc(last.reply) + '</pre>' : '') +
+    '</div>';
+  }
+  const moves = IB_TABS.filter(t => t[0] !== k)
+    .map(t => '<button class="ib-kind" data-ibkind="' + t[0] + '" data-id="' + id + '">' + t[1] + 'へ</button>').join('');
+  return '<div class="ib-row' + (x.id === ibCur ? ' cur' : '') + (ibAwake(x) ? '' : ' snz') + '" data-ib="' + id + '">' +
+    '<div class="ib-line">' +
+      '<input class="ib-title" data-ibt="' + id + '" value="' + esc(x.title) + '">' +
+      '<span class="ib-when">' + when(x.receivedAt) + '</span>' +
+      '<button class="ib-del" data-ibdel="' + id + '" title="消す">' + IC_X + '</button>' +
+    '</div>' +
+    (x.src !== 'intake' ? '' :
+      '<div class="ib-line ib-req">' +
+        '<span class="ib-req-from">' + esc(x.from) + (x.chName ? ' · ' + esc(x.chName) : '') + '</span>' +
+        (x.url ? '<a class="ib-req-link" href="' + esc(x.url) + '" target="_blank" rel="noopener">元のメッセージ</a>' : '') +
+        '<button class="ib-dt-tg" data-ibdt="' + id + '">' + (ibOpen === x.id ? '詳細を閉じる' : '詳細') + '</button>' +
+        (x.quote && ibOpen !== x.id && !(last && last.reply) ? '<div class="ib-req-quote">' + esc(x.quote) + '</div>' : '') +
+      '</div>') +
+    body +
+    '<div class="ib-line ib-ctl">' +
+      (k === 'reply' && last && last.reply ? '<button class="ib-go" data-ibcopyrow="' + id + '">返信案をコピー</button>' : '') +
+      (k === 'watch' ? '<button class="ib-go" data-ibdel="' + id + '">見た</button>' : '') +
+      (x.due ? '<span class="ib-due">期日 ' + ibMD(x.due) + '</span>' : '') +
+      '<select data-ibf="snooze" data-id="' + id + '" title="選んだ日まで inbox から隠す">' + ibSnoozeOpts(x) + '</select>' +
+      moves +
+    '</div>' +
+    (x.src === 'intake' && ibOpen === x.id ? ibDetailHTML(x) : '') +
+  '</div>';
+}
 /* 画面に並べる順。スヌーズ中も出すときは、戻る日の近い順で後ろにつける */
 function ibList(){
-  const z = ibSnzOpen ? S.inbox.filter(x => !ibAwake(x)).sort((a, b) => a.snooze < b.snooze ? -1 : 1) : [];
+  const z = ibSnzOpen ? S.inbox.filter(x => !ibAwake(x) && ibKind(x) === ibTab).sort((a, b) => a.snooze < b.snooze ? -1 : 1) : [];
   return ibShown().concat(z);
 }
 const ibMD = v => +v.slice(5, 7) + '/' + +v.slice(8, 10);
@@ -4886,7 +4993,7 @@ function ibSnooze(x, v){
 }
 /* 開きっぱなしでもスヌーズが明けた項目を戻す。入力中は inbox を描き直さない */
 function ibWake(){
-  if(ibShown().length === ibAwakeN) return;
+  if(ibCount() === ibAwakeN) return;
   renderSide();
   if(UI.project === INBOX_P && UI.view !== 'week' && !list.contains(document.activeElement)) renderList();
 }
@@ -5012,6 +5119,8 @@ function ibSendComment(id){
 document.addEventListener('click', e => {
   const b = e.target.closest && e.target.closest('[data-ibcopy]'); if(!b) return;
   const pre = b.closest('.ib-dt-sec').querySelector('.ib-reply');
+  const r = b.closest('.ib-row');
+  if(r && ibStale(r.dataset.ib) && !confirm('この返信案を作ったあとに、スレッドで新しい発言がありました。古い案のままコピーしますか？')) return;
   if(pre && navigator.clipboard) navigator.clipboard.writeText(pre.textContent).then(() => toast('返信案をコピーしました'), () => {});
 });
 
@@ -5119,6 +5228,9 @@ list.addEventListener('click', e => {
   if(d.ibplan){ const x = inboxItem(d.ibplan); if(x) ibAskPlan(x); return; }
   if(d.ibcmgo){ ibSendComment(d.ibcmgo); return; }
   if(d.ibdel){ inboxDelete(d.ibdel); return; }
+  if(d.ibtab){ ibTab = d.ibtab; ibCur = ''; ibOpen = ''; ibSnzOpen = false; renderList(); return; }
+  if(d.ibkind){ const x = inboxItem(d.id); if(x) ibSetKind(x, d.ibkind); return; }
+  if(d.ibcopyrow){ ibCopyReply(d.ibcopyrow); return; }
   const row = e.target.closest('.ib-row');
   if(row && !b && row.dataset.ib !== ibCur) ibFocus(row.dataset.ib);
 });
@@ -5164,6 +5276,12 @@ document.addEventListener('keydown', e => {
   if(k === 'arrowdown' || k === 'j'){ e.preventDefault(); if(L[i + 1]) ibFocus(L[i + 1].id); }
   else if(k === 'arrowup' || k === 'k'){ e.preventDefault(); if(L[i - 1]) ibFocus(L[i - 1].id); }
   /* 数字キーで行き先を決める（Linear の Triage と同じ並び）。1 移す・2 消す・3 スヌーズ */
+  else if((k === 'enter' || k === '1') && ibKind(x) === 'reply'){ e.preventDefault(); ibCopyReply(x.id); }
+  else if((k === 'enter' || k === '1') && ibKind(x) === 'watch'){ e.preventDefault(); inboxDelete(x.id); ibFocus(next); }
+  else if(k === 't' || k === 'r' || k === 'w'){
+    const to = {t: 'task', r: 'reply', w: 'watch'}[k];
+    if(ibKind(x) !== to){ e.preventDefault(); ibSetKind(x, to); ibFocus(next); }
+  }
   else if(k === 'enter' || k === '1'){
     /* 行き先がまだ無ければ、プロジェクトを選ぶメニューを開く */
     if(!ibSuggest(x) && !x.pid){ chip('pid'); return; }

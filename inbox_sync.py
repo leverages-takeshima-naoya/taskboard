@@ -30,7 +30,9 @@ Slack で自分に来た依頼（DM・メンション）も拾う。読むのは
     python inbox_sync.py intake-add <判定の JSON ファイル>
         JSON は {"add": [{"id", "title", "due"}, ...], "done": [id, ...]}。
         add は対応が要ると判定した候補。title は依頼の要約、due は依頼文から読んだ期日（YYYY-MM-DD、無ければ空）。
+        kind は種類。task（作業が要る）・reply（返信で済む）・watch（見るだけ）。無ければ task。
         done は later のうち、返信で済んだと判定したもの。画面に「返信済み」と出る。
+        primary は later のうち、一次返信（「確認します」など）だけしたもの。reply だったら task に移す。
         候補に出したものは入れなかった分も「見た」ことにして、次から出さない。
         add には summary（依頼の中身を2〜3文で）と context（スレッドの前後の発言
         [{"from", "when", "text", "me"}]）も入れられる。詳細の「概要」に出す
@@ -41,7 +43,16 @@ Slack で自分に来た依頼（DM・メンション）も拾う。読むのは
         依頼の中身・スレッドの前後・これまでの方針・竹島のコメントを出す。
         コメントは画面から server.py 経由で sync_tmp/plan-<id>.json に置かれたものを読む
     python inbox_sync.py plan-set <方針の JSON ファイル>
-        JSON は {"id", "plan", "questions": [...], "reply"}。項目の plans に1件足す。画面は最新を方針・返信案として出す
+        JSON は {"id", "plan", "questions": [...], "reply", "threadTs"}。項目の plans に1件足す。画面は最新を方針・返信案として出す。
+        threadTs は方針を作るときに読んだスレッドの、いちばん新しい発言の ts。返信案が古くなったかの比べに使う
+
+返信案が古くなっていないかを、30分ごとの同期で Claude が見る（taskboard-slack スキル）:
+
+    python inbox_sync.py fresh-list
+        返信待ち（kind が reply で、まだ返信していない）の依頼のうち、返信案があって最近のものを出す
+    python inbox_sync.py fresh-set <JSON ファイル>
+        JSON は [{"id", "lastTs", "lastFrom"}]。スレッドで自分以外が最後に発言した ts を threadLast に入れる。
+        返信案を作ったときの threadTs より新しければ、server.py が返信案を作り直す
 
 書き込むのは inbox.json だけ。tasks.json への取り込みは画面（index.html）がやる。
 """
@@ -72,6 +83,9 @@ CAND = ROOT / 'sync_tmp' / 'intake_candidates.json'
 SEEN_KEEP = 2000
 QUOTE = 300               # カードに残す元メッセージの長さ
 CONTEXT_KEEP, CONTEXT_LEN = 12, 600   # 概要に残すスレッドの前後の件数と、1件の長さ
+KINDS = ('task', 'reply', 'watch')   # 作業が要る・返信で済む・見るだけ
+FRESH_DAYS = 14           # 返信案が古くなっていないか見る期間。これより前に来た依頼は見ない
+FRESH_MAX = 10            # 1回の同期で見るスレッドの数
 PLANS_KEEP = 20           # 1件の依頼に残す方針の数（すり合わせのたびに増える）
 JST = datetime.timezone(datetime.timedelta(hours=9))
 RESULT = re.compile(r'^### Result \d+ of \d+\s*$', re.M)
@@ -196,8 +210,11 @@ def cmd_pending(_a):
     # 画面の inbox に残っているもの、またはまだ画面に取り込まれていないものだけ。振り分け済みには要らない
     left = {x.get('id') for x in board.get('inbox', [])}
     seen = set(board.get('inboxSeen', []))
+    # 振り分け先が要るのは作業の依頼だけ。返信で済むもの・見るだけのものはプロジェクトに入れない
+    kinds = {x.get('id'): x.get('kind') for x in board.get('inbox', []) if x.get('kind')}
     items = [{'id': x['id'], 'title': x['title']} for x in doc['items']
-             if not x.get('suggest') and (x['id'] in left or x['id'] not in seen)]
+             if not x.get('suggest') and (x['id'] in left or x['id'] not in seen)
+             and kinds.get(x['id'], x.get('kind', 'task')) == 'task']
     projects = []
     for p in board.get('projects', []):
         tasks = [{'id': t['id'], 'title': t.get('title', ''), 'status': t.get('status', ''),
@@ -324,7 +341,8 @@ def cmd_intake_parse(a):
         r = replied(x['id'].split('-')[1], x['id'].split('-')[2], x.get('url'),
                     not x.get('chName', '').startswith('#'), mine)
         if r:
-            later.append({'id': x['id'], 'title': x['title'], 'text': x.get('quote', ''), 'myReply': r})
+            later.append({'id': x['id'], 'title': x['title'], 'kind': x.get('kind', 'task'),
+                          'text': x.get('quote', ''), 'myReply': r})
     CAND.parent.mkdir(exist_ok=True)
     with open(CAND, 'w', encoding='utf-8') as fh:
         json.dump({'cands': out, 'later': later}, fh, ensure_ascii=False, indent=2)
@@ -341,9 +359,10 @@ def cmd_intake_add(a):
     cand = {x['id']: x for x in got['cands']}
     with open(a.file, encoding='utf-8') as fh:
         picks = json.load(fh)
-    done = set()
+    done, primary = set(), set()
     if isinstance(picks, dict):
         done = set(picks.get('done', [])) & {x['id'] for x in got['later']}
+        primary = set(picks.get('primary', [])) & {x['id'] for x in got['later']}
         picks = picks.get('add', [])
     doc = load()
     have = {x['id'] for x in doc['items']}
@@ -359,7 +378,8 @@ def cmd_intake_add(a):
         if due and not re.fullmatch(r'\d{4}-\d{2}-\d{2}', due):
             due = ''
         when = datetime.datetime.fromtimestamp(float(c['ts']), datetime.timezone.utc)
-        doc['items'].append({'id': c['id'], 'title': p['title'].strip(), 'src': 'intake',
+        kind = p.get('kind') if p.get('kind') in KINDS else 'task'
+        doc['items'].append({'id': c['id'], 'title': p['title'].strip(), 'src': 'intake', 'kind': kind,
                              'receivedAt': when.isoformat().replace('+00:00', 'Z'), 'due': due,
                              'from': c['from'], 'chName': c['chName'], 'url': c['url'],
                              'quote': c['text'][:QUOTE],
@@ -367,9 +387,14 @@ def cmd_intake_add(a):
                              'context': context_of(p.get('context'))})
         have.add(c['id'])
         added.append(p['title'].strip())
+    moved = 0
     for x in doc['items']:
         if x['id'] in done:
             x['replied'] = True
+        elif x['id'] in primary and x.get('kind') == 'reply':
+            # 「確認します」と返しただけ。返信待ちからは外れるが作業が残るので、作業の側に移す
+            x['kind'] = 'task'
+            moved += 1
     # 入れなかった候補も見たことにする。検索の after は指定時刻を含むので、id で二重を防ぐ
     seen = list(cand)
     doc['intakeSeen'] = (doc.get('intakeSeen', []) + seen)[-SEEN_KEEP:]
@@ -379,7 +404,7 @@ def cmd_intake_add(a):
     doc['items'] = sorted(doc['items'], key=lambda x: x.get('receivedAt', ''))[-KEEP:]
     save(doc)
     CAND.unlink()
-    json.dump({'added': added, 'seen': len(seen), 'replied': len(done), 'unknown': unknown, 'intakeTs': doc.get('intakeTs', '')},
+    json.dump({'added': added, 'seen': len(seen), 'replied': len(done), 'toTask': moved, 'unknown': unknown, 'intakeTs': doc.get('intakeTs', '')},
               sys.stdout, ensure_ascii=False)
     print()
 
@@ -409,8 +434,9 @@ def cmd_plan_get(a):
     x = next((x for x in load()['items'] if x['id'] == a.id), None)
     if not x:
         sys.exit(f'inbox.json に {a.id} がありません')
-    keys = ('id', 'title', 'summary', 'from', 'chName', 'url', 'receivedAt', 'due', 'quote', 'context', 'plans')
+    keys = ('id', 'title', 'kind', 'summary', 'from', 'chName', 'url', 'receivedAt', 'due', 'quote', 'context', 'plans')
     out = {k: x.get(k, [] if k in ('context', 'plans') else '') for k in keys}
+    out['kind'] = out['kind'] or 'task'
     json.dump({**out, 'talk': plan_req(a.id)}, sys.stdout, ensure_ascii=False, indent=1)
     print()
 
@@ -425,12 +451,69 @@ def cmd_plan_set(a):
     if not str(p.get('plan', '')).strip():
         sys.exit('plan が空です')
     qs = [str(q).strip() for q in (p.get('questions') or []) if str(q).strip()]
+    ts = str(p.get('threadTs') or '')
     entry = {'at': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z'),
-             'plan': str(p['plan']).strip(), 'questions': qs[:5], 'reply': str(p.get('reply') or '').strip()}
+             'plan': str(p['plan']).strip(), 'questions': qs[:5], 'reply': str(p.get('reply') or '').strip(),
+             'threadTs': ts if re.fullmatch(r'[0-9.]+', ts) else ''}
     x['plans'] = (x.get('plans', []) + [entry])[-PLANS_KEEP:]
     save(doc)
     json.dump({'id': x['id'], 'plans': len(x['plans']), 'questions': len(qs[:5]), 'reply': bool(entry['reply'])},
               sys.stdout, ensure_ascii=False)
+    print()
+
+
+def ts_num(v):
+    try:
+        return float(v or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def stale(x):
+    """返信案を作ったあとに、スレッドで自分以外が発言したか"""
+    plans = x.get('plans') or []
+    if not plans:
+        return False
+    seen = ts_num(plans[-1].get('threadTs')) or ts_num(x['id'].split('-')[2])
+    return ts_num(x.get('threadLast')) > seen
+
+
+def cmd_fresh_list(_a):
+    doc, board = load(), load_board()
+    # 画面で消した・タスクに移したものは見ない。画面で種類を変えたものは画面の種類に従う
+    gone = set(board.get('inboxSeen', [])) - {y.get('id') for y in board.get('inbox', [])}
+    kinds = {y.get('id'): y.get('kind') for y in board.get('inbox', []) if y.get('kind')}
+    since = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=FRESH_DAYS)).isoformat()[:19]
+    out = []
+    for x in reversed(doc['items']):
+        if (x.get('src') != 'intake' or x.get('replied') or not x.get('plans') or x['id'] in gone
+                or kinds.get(x['id'], x.get('kind')) != 'reply' or x.get('receivedAt', '') < since):
+            continue
+        out.append({'id': x['id'], 'url': x.get('url', ''), 'chName': x.get('chName', ''),
+                    'planTs': x['plans'][-1].get('threadTs') or '', 'threadLast': x.get('threadLast', '')})
+        if len(out) >= FRESH_MAX:
+            break
+    json.dump(out, sys.stdout, ensure_ascii=False, indent=1)
+    print()
+
+
+def cmd_fresh_set(a):
+    with open(a.file, encoding='utf-8') as fh:
+        got = json.load(fh)
+    doc = load()
+    by = {x['id']: x for x in doc['items']}
+    n, old = 0, []
+    for g in (got if isinstance(got, list) else []):
+        x = by.get(g.get('id')) if isinstance(g, dict) else None
+        ts = str(g.get('lastTs') or '') if x else ''
+        if not x or not re.fullmatch(r'[0-9.]+', ts) or ts_num(ts) <= ts_num(x.get('threadLast')):
+            continue
+        x['threadLast'], x['threadLastFrom'] = ts, str(g.get('lastFrom') or '')[:40]
+        n += 1
+        if stale(x):
+            old.append(x['title'])
+    save(doc)
+    json.dump({'updated': n, 'stale': old}, sys.stdout, ensure_ascii=False)
     print()
 
 
@@ -452,10 +535,14 @@ def main():
     p.add_argument('id')
     p = sub.add_parser('plan-set')
     p.add_argument('file')
+    sub.add_parser('fresh-list')
+    p = sub.add_parser('fresh-set')
+    p.add_argument('file')
     a = ap.parse_args()
     {'since': cmd_since, 'ingest': cmd_ingest, 'pending': cmd_pending, 'suggest': cmd_suggest,
      'intake-since': cmd_intake_since, 'intake-parse': cmd_intake_parse,
-     'intake-add': cmd_intake_add, 'plan-get': cmd_plan_get, 'plan-set': cmd_plan_set}[a.cmd](a)
+     'intake-add': cmd_intake_add, 'plan-get': cmd_plan_get, 'plan-set': cmd_plan_set,
+     'fresh-list': cmd_fresh_list, 'fresh-set': cmd_fresh_set}[a.cmd](a)
 
 
 if __name__ == '__main__':

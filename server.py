@@ -30,6 +30,7 @@ import time
 import webbrowser
 
 import gcal
+import inbox_sync
 
 # ログイン時の自動起動は pythonw（ウィンドウなし）で動かす。そのとき標準出力が無く、
 # アクセスのたびに出るログで落ちてしまうので、捨て先をつないでおく。
@@ -153,6 +154,10 @@ class Sync:
     # 方針は依頼ごと。ほかの仕事が動いている間に頼まれたら waiting に並べ、終わったら順に回す
     waiting = []      # [(job, extra, trigger)]
     plans = {}        # {依頼の id: {'state': queued / running / done / error, 'at', 'error'}}
+    # 返信で済む依頼には、頼まれなくても返信案を作る（auto_plans）。同じ状態で2回は頼まない。
+    # 失敗した依頼を30分ごとに作り直し続けないため。{依頼の id: 頼んだときの threadLast}
+    auto_tried = {}
+    AUTO_PLAN_MAX = 10   # 1回に並べる数
 
     @classmethod
     def status(cls, job='auto'):
@@ -165,6 +170,11 @@ class Sync:
             return {'ok': False, 'state': 'error', 'error': f'知らない仕事です: {job}'}
         with cls.lock:
             if cls.busy:
+                if job == 'auto' and trigger == 'timer' and cls.busy == 'plan':
+                    # 返信案づくりが続いても、30分ごとの拾い上げは飛ばさない。今の1件が終わったら先に回す
+                    if all(w[0] != 'auto' for w in cls.waiting):
+                        cls.waiting.insert(0, (job, extra, trigger))
+                    return {'ok': True, 'state': 'queued', 'job': job, 'busy': cls.busy}
                 if job == 'plan':
                     if all(w[1] != extra for w in cls.waiting):
                         cls.waiting.append((job, extra, trigger))
@@ -251,9 +261,42 @@ class Sync:
             nxt = cls.waiting.pop(0) if cls.waiting else None
         if nxt:
             cls.start(*nxt)
+        if job in ('auto', 'plan'):
+            cls.auto_plans()
 
     @classmethod
-    def plan(cls, iid, talk):
+    def auto_plans(cls):
+        """返信で済む依頼のうち、返信案がまだ無いもの・スレッドが進んで古くなったものに、返信案を頼む。
+           拾った直後（auto のあと）と、方針が1件できるたびに見る"""
+        try:
+            doc, board = inbox_sync.load(), inbox_sync.load_board()
+        except (OSError, ValueError):
+            return
+        left = {y.get('id'): y for y in board.get('inbox', [])}
+        gone = set(board.get('inboxSeen', [])) - set(left)
+        since = (datetime.datetime.now(datetime.timezone.utc)
+                 - datetime.timedelta(days=inbox_sync.FRESH_DAYS)).isoformat()[:19]
+        want = []
+        for x in doc.get('items', []):
+            if x.get('src') != 'intake' or x.get('replied') or x['id'] in gone or x.get('receivedAt', '') < since:
+                continue
+            mine = left.get(x['id'], {})
+            if (mine.get('kind') or x.get('kind')) != 'reply':
+                continue
+            if x.get('plans') and not inbox_sync.stale(x):
+                continue
+            key = x.get('threadLast') or 'first'
+            with cls.lock:
+                st = cls.plans.get(x['id'], {}).get('state')
+                if st in ('queued', 'running') or cls.auto_tried.get(x['id']) == key:
+                    continue
+                cls.auto_tried[x['id']] = key
+            want.append((x['id'], mine.get('talk') or []))
+        for iid, talk in want[:cls.AUTO_PLAN_MAX]:
+            cls.plan(iid, talk, trigger='auto')
+
+    @classmethod
+    def plan(cls, iid, talk, trigger='manual'):
         """依頼の詳細から方針を頼む。竹島のコメント（talk）は sync_tmp/plan-<id>.json に置き、
            Claude が inbox_sync.py plan-get で読む"""
         if not re.fullmatch(r'[\w.-]{1,120}', iid or ''):
@@ -263,7 +306,7 @@ class Sync:
                 for t in (talk if isinstance(talk, list) else []) if isinstance(t, dict) and t.get('text')][-50:]
         (cls.TMP / f'plan-{iid}.json').write_text(json.dumps({'id': iid, 'talk': talk}, ensure_ascii=False),
                                                   encoding='utf-8')
-        return cls.start('plan', iid)
+        return cls.start('plan', iid, trigger)
 
     @classmethod
     def timer(cls):
