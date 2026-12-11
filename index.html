@@ -1291,6 +1291,8 @@ function normalize(st){
                    sgOff: !!x.sgOff, from: x.from || '', chName: x.chName || '', url: x.url || '',
                    quote: x.quote || '', snooze: x.snooze || '', talk: normTalk(x.talk)})),
     inboxSeen: (Array.isArray(st.inboxSeen) ? st.inboxSeen : []).slice(-1000),
+    /* doneSeen … done.json から適用済みの id。竹島が画面で完了を外したタスクを、もう一度完了にしないため */
+    doneSeen: (Array.isArray(st.doneSeen) ? st.doneSeen : []).slice(-1000),
     /* eventMoves … ボードで動かした「自分だけの予定」。{eventId: {date, start, end, setAt}}。
        同期でカレンダーに反映されたら消える */
     eventMoves: Object.fromEntries(Object.entries(st.eventMoves && typeof st.eventMoves === 'object' ? st.eventMoves : {})
@@ -3471,10 +3473,10 @@ async function loadCalendar(){
   if(a1 || a2) save();
   if(UI.view === 'week') renderWeek();
 }
-window.addEventListener('focus', () => { loadInbox(); loadMissions(); loadEval(); if(UI.view === 'week') loadCalendar(); });
+window.addEventListener('focus', () => { loadInbox(); loadDone(); loadMissions(); loadEval(); if(UI.view === 'week') loadCalendar(); });
 /* カレンダーは server.py が保存の3秒後と3分ごとに同期する。週を開いている間は1分ごとに読み直す。
    カレンダーに未反映のタスクがあるときは、反映を早く見せるため10秒ごと */
-setInterval(() => { loadInbox(); ibWake(); }, 5 * 60 * 1000);
+setInterval(() => { loadInbox(); loadDone(); ibWake(); }, 5 * 60 * 1000);
 let wkPollAt = 0;
 setInterval(() => {
   if(UI.view !== 'week' || document.hidden) return;
@@ -3524,7 +3526,7 @@ function pollSync(){
   syncTimer = setTimeout(async () => {
     try{ syncInfo = await (await fetch('/api/sync?ts=' + Date.now(), {cache: 'no-store'})).json(); }catch(e){}
     if(syncRunning()){ pollSync(); return; }
-    await loadCalendar(); await loadInbox(); await loadMissions(); await loadEval();
+    await loadCalendar(); await loadInbox(); await loadDone(); await loadMissions(); await loadEval();
     renderTop();
     if(UI.view === 'week') renderWeek();
     showSyncPop();
@@ -4565,6 +4567,40 @@ async function loadInbox(){
   save(); renderSide();
   if(UI.project === INBOX_P) renderList();
   toast('inbox に ' + n + ' 件入りました');
+}
+
+/* Claude がセッションの中で「完了」をもらったタスクは、done.py が done.json に書く。
+   tasks.json を Claude が直接書くと、開いている画面の保存で上書きされるため、ここで取り込む。
+   {id, taskId, subId} の subId があればサブタスクだけを完了にする */
+async function loadDone(){
+  let doc;
+  try{
+    const r = await fetch('done.json?ts=' + Date.now(), {cache: 'no-store'});
+    if(!r.ok) return;
+    doc = await r.json();
+  }catch(e){ return; }
+  const seen = new Set(S.doneSeen);
+  let n = 0;
+  for(const it of (doc && Array.isArray(doc.items) ? doc.items : [])){
+    if(!it || !it.id || seen.has(it.id)) continue;
+    S.doneSeen.push(it.id); seen.add(it.id);
+    const t = taskById(it.taskId); if(!t) continue;
+    if(it.subId){
+      const k = (t.subtasks || []).find(x => x.id === it.subId);
+      if(!k || k.done) continue;
+      k.done = true;
+    }else{
+      if(t.status === 'done') continue;
+      setStatus(t, 'done');
+    }
+    n++;
+  }
+  if(!seen.size) return;
+  S.doneSeen = S.doneSeen.slice(-1000);
+  save();
+  if(!n) return;
+  renderAll();
+  toast('Claude から ' + n + ' 件を完了にしました');
 }
 
 /* =========================================================================
@@ -5807,7 +5843,7 @@ window.addEventListener('beforeunload', () => { try{ localStorage.setItem(LS_DAT
   applySettings();
   renderAll();
   loadCalendar();
-  loadInbox(); loadMissions(); loadEval();
+  loadInbox(); loadDone(); loadMissions(); loadEval();
 })();
 </script>
 </body>
