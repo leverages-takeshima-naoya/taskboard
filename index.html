@@ -621,7 +621,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .sync-pop button{margin-left:6px;color:inherit;opacity:.7;padding:0 2px}
 .sync-pop button:hover{opacity:1}
 @keyframes syncpop{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
-.wk-wrap{flex:1;min-height:0;display:grid;grid-template-columns:240px minmax(0,1fr);gap:14px}
+.wk-wrap{flex:1;min-height:0;display:grid;grid-template-columns:360px minmax(0,1fr);gap:14px}
 .wk-bar{background:var(--sunk);border-radius:10px;padding:10px 8px;min-height:0;overflow-y:auto}
 .wk-main{display:flex;flex-direction:column;min-width:0;min-height:0}
 .wk-bar.drop{box-shadow:inset 0 0 0 2px var(--accent)}
@@ -666,7 +666,6 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .wk-chip{font-size:10.5px;background:var(--sunk);color:var(--ink2);border-radius:4px;padding:1px 5px;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wk-grid{border-top:1px solid var(--line)}
-.wk-hours{position:relative}
 .wk-hours span{position:absolute;right:6px;font-size:11.5px;color:var(--ink2);font-variant-numeric:tabular-nums;transform:translateY(-50%)}
 .wk-day{position:relative;border-left:1px solid var(--line2)}
 .wk-day.today{background:color-mix(in srgb, var(--accent-bg) 45%, transparent)}
@@ -696,6 +695,69 @@ button{cursor:pointer;background:none;border:0;padding:0}
   background:var(--accent-bg);color:var(--accent);font-size:11px;padding:1px 5px;pointer-events:none;z-index:5}
 .wk-now{position:absolute;left:0;right:0;height:2px;background:var(--red);z-index:4;pointer-events:none}
 .wk-legend{display:flex;gap:14px;font-size:11px;color:var(--ink3);margin-top:8px;flex:none}
+.wk-top .wk-new{margin-left:10px;color:var(--accent);border-color:var(--accent)}
+.wk-day{cursor:cell}
+/* 未回答の招待は、Google カレンダーと同じく中を白抜きにする */
+.wk-blk.meet.invite{background:var(--panel)!important;border-style:dashed}
+.wk-blk.meet[data-mid]{cursor:pointer}
+.wk-blk.meet.mv{cursor:grab}
+/* ---------- 会議の詳細・編集 ---------- */
+.cd-when{font-size:14px;font-weight:600;margin-bottom:12px}
+.cd-when small{display:block;font-size:11.5px;font-weight:400;color:var(--ink3);margin-top:3px}
+.cd-meet{display:inline-block;margin-bottom:14px;text-decoration:none}
+.cd-warn{color:var(--red);font-weight:600}
+.cd-h{font-size:12px;font-weight:600;color:var(--ink2);margin:16px 0 6px}
+.cd-ppl{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:4px 12px;font-size:13px}
+.cd-ppl li{display:flex;align-items:center;gap:6px;min-width:0}
+.cd-ppl small{font-size:10.5px;color:var(--ink3);background:var(--sunk);border-radius:4px;padding:0 4px}
+.cd-r{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;font-size:10px;font-weight:700;flex:none;
+  background:var(--sunk);color:var(--ink3)}
+.cd-r.ok{background:var(--green-bg);color:var(--green)}
+.cd-r.mb{background:var(--amber-bg, var(--sunk));color:var(--amber)}
+.cd-r.ng{background:var(--red-bg);color:var(--red)}
+.cd-desc{font-size:13px;line-height:1.7;white-space:pre-wrap;word-break:break-word;background:var(--sunk);border-radius:6px;padding:10px 12px;
+  max-height:220px;overflow:auto}
+.cd-desc a{color:var(--accent)}
+.cd-rsvp{display:flex;gap:4px}
+.cd-rsvp .btn.on{background:var(--accent-bg);border-color:var(--accent);color:var(--accent);font-weight:600}
+.cd-del{color:var(--red)}
+.mo-foot a.btn{text-decoration:none}
+.ce textarea{width:100%;background:var(--sunk);border:1px solid transparent;border-radius:6px;padding:6px 8px;font:inherit;resize:vertical}
+.ce .set-l{align-self:start;padding-top:6px}
+.ce-row{display:contents}
+.ce-top{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-bottom:16px;font-size:12px;color:var(--ink3)}
+.ce-top a.btn{text-decoration:none}
+.ce-chip .cd-r{width:14px;height:14px;font-size:9px}
+.mo-foot .btn:disabled{opacity:.45;cursor:default;filter:none}
+.ce-tabs{margin-bottom:14px}
+.ce-colors{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.ce-colors button{width:20px;height:20px;border-radius:50%;border:0;padding:0}
+.ce-colors button.def{width:auto;height:22px;border-radius:11px;padding:0 9px;font-size:11.5px;background:var(--sunk);color:var(--ink2)}
+.ce-colors button:hover{transform:scale(1.12)}
+.ce-colors button.on{box-shadow:0 0 0 2px var(--panel), 0 0 0 4px var(--ink)}
+.ce-pp{position:relative}
+.ce-sug{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:5;background:var(--panel);border:1px solid var(--line);
+  border-radius:8px;box-shadow:var(--shadow);padding:4px;max-height:260px;overflow:auto}
+.ce-sug button{display:flex;align-items:baseline;gap:8px;width:100%;text-align:left;padding:6px 8px;border-radius:5px;font-size:13px}
+.ce-sug button span{font-size:11.5px;color:var(--ink3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ce-sug button.act,.ce-sug button:hover{background:var(--hover)}
+.ce-sug-none{padding:6px 8px;font-size:12px;color:var(--ink3)}
+.cd .ce-colors{padding:2px 0}
+.wk-ghost.wk-sel{border-style:solid;opacity:.85}
+.ce-when{display:flex;align-items:center;gap:6px}
+.ce-when input[type=date]{width:150px}
+.ce-when input[type=time]{width:110px}
+.ce-chips{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px}
+.ce-chips:empty{display:none}
+.ce-chip{display:inline-flex;align-items:center;gap:5px;background:var(--sunk);border-radius:12px;padding:2px 4px 2px 8px;font-size:12.5px}
+.ce-chip button{color:var(--ink3);padding:0 4px;font-size:13px}
+.ce-chip button:hover{color:var(--red)}
+.ce-dot{width:7px;height:7px;border-radius:50%;background:var(--line)}
+.ce-dot.free{background:var(--green)}
+.ce-dot.busy{background:var(--red)}
+.ce-note{font-size:11.5px;color:var(--ink3);margin-top:4px}
+.ce-chk{display:flex;align-items:center;gap:6px;font-size:13px}
+.ce-chk input{width:auto!important}
 .wk-legend i{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:-1px;margin-right:4px}
 /* ---------- inbox ---------- */
 /* 1行目がタイトル、2行目がチップ。AIの提案は薄いアクセント色の1行（DESIGN.md） */
@@ -3253,6 +3315,7 @@ const DOW = ['日','月','火','水','木','金','土'];
 /* 「この週にやる」に出すステータス。タスク化（＝着手待ち）より後ろ */
 const WK_ACTIVE = new Set(['ticketed', 'doing', 'release']);
 let CAL = null;           // calendar.json の中身。無ければ null
+let CAL_STATE = null;     // server.py のカレンダー同期の状態 {ok, error, at}
 let wkFrom = null;        // 横に並べている最初の日（日曜）。null なら先週から並べ直して今週を出す
 let wkWeeks = 6;          // 何週ぶん並べるか。右端・左端に近づくと4週ずつ足す
 let wkPos = null;         // {left: 先頭から何日目か（小数）, top: px}。描画し直してもこの位置に戻す
@@ -3382,13 +3445,21 @@ async function loadCalendar(){
     if(!r.ok) return;
     CAL = await r.json();
   }catch(e){ return; }
+  try{ CAL_STATE = await (await fetch('/api/cal/status', {cache: 'no-store'})).json(); }catch(e){ CAL_STATE = null; }
   const a1 = adoptCalendar(), a2 = adoptEventMoves();
   if(a1 || a2) save();
   if(UI.view === 'week') renderWeek();
 }
 window.addEventListener('focus', () => { loadInbox(); loadMissions(); loadEval(); if(UI.view === 'week') loadCalendar(); });
-/* 平日 10〜19時は server.py が30分ごとに自動で同期する。開きっぱなしでも反映されるよう、5分ごとに読み直す */
-setInterval(() => { loadInbox(); ibWake(); if(UI.view === 'week') loadCalendar(); }, 5 * 60 * 1000);
+/* カレンダーは server.py が保存の3秒後と3分ごとに同期する。週を開いている間は1分ごとに読み直す。
+   カレンダーに未反映のタスクがあるときは、反映を早く見せるため10秒ごと */
+setInterval(() => { loadInbox(); ibWake(); }, 5 * 60 * 1000);
+let wkPollAt = 0;
+setInterval(() => {
+  if(UI.view !== 'week' || document.hidden) return;
+  if(wkDrag || wkResize || wkSel) return;   /* ドラッグ中に描き直すと掴んでいるものが消える */
+  if(pendingCount() > 0 || Date.now() - wkPollAt > 60 * 1000){ wkPollAt = Date.now(); loadCalendar(); }
+}, 10 * 1000);
 
 /* --- 「Claude に同期を頼む」ボタン ---
    server.py が裏で Claude Code（コマンド版）にカレンダー同期と Slack の取り込み（job: auto）を頼む。
@@ -3710,8 +3781,11 @@ function renderWeek(){
         'left:calc(' + (it.lane * 100 / it.lanes) + '% + 2px);width:calc(' + (100 / it.lanes) + '% - 4px)';
       const time = toHM(it.s) + '–' + toHM(Math.min(it.e, 24 * 60 - 1));
       if(it.meet){
-        const mv = it.meet.movable && it.meet.id;
-        blocks += '<div class="wk-blk meet' + (it.e - it.s < 30 ? ' short' : '') + (mv ? ' mv' : '') + (it.moved ? ' pending' : '') + '"' +
+        /* 自分が主催か、主催者がゲストの変更を許している会議はドラッグで動かせる（参加者がいれば、動かす前に通知するか聞く） */
+        const mv = (it.meet.movable || it.meet.own || it.meet.canEdit) && it.meet.id;
+        const inv = it.meet.resp === 'needsAction';   /* 未回答の招待 */
+        blocks += '<div class="wk-blk meet' + (it.e - it.s < 30 ? ' short' : '') + (mv ? ' mv' : '') + (it.moved ? ' pending' : '') +
+          (inv ? ' invite' : '') + '"' + (it.meet.id ? ' data-mid="' + esc(it.meet.id) + '"' : '') +
           (mv ? ' draggable="true" data-ev="' + esc(it.meet.id) + '"' : '') + ' style="' + pos + ';' + meetStyle(it.meet) + '" title="' +
           esc(it.meet.title + ' ' + time + (mv ? '（ドラッグで動かせる）' : '') + (it.moved ? '（カレンダー未反映）' : '')) + '">' +
           esc(it.meet.title) + '<small>' + time + '</small></div>';
@@ -3741,6 +3815,7 @@ function renderWeek(){
       '<button data-wk="prev" title="前の週">‹</button><button data-wk="now">今週</button>' +
       '<button data-wk="next" title="次の週">›</button>' +
       '<span class="wk-range"></span>' +
+      '<button data-wk="new" class="wk-new" title="会議を作る（カレンダーの空いているところをクリックしても作れる）">＋ 会議</button>' +
       '<span class="spacer"></span><span class="wk-sync"></span>' +
     '</div>' +
     '<div class="wk-wrap">' + bar +
@@ -3753,7 +3828,7 @@ function renderWeek(){
 
   /* 1日の幅は、1週（7日）がちょうど枠に収まる幅。狭い画面では150pxを下回らない */
   const sc = $('.wk-scroll', el);
-  wkDW = Math.max(150, Math.floor((sc.clientWidth - 44) / 7));
+  wkDW = Math.max(110, Math.floor((sc.clientWidth - 44) / 7));
   el.style.setProperty('--wk-dw', wkDW + 'px');
   sc.scrollLeft = wkPos.left * wkDW;
   sc.scrollTop = wkPos.top;
@@ -3776,10 +3851,22 @@ function wkLabel(){
     ? 'カレンダー取り込み ' + new Date(CAL.syncedAt).toLocaleString('ja-JP', {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'})
     : 'カレンダー未取り込み';
   const rngs = CAL ? (CAL.ranges || (CAL.range ? [CAL.range] : [])) : [];
-  if(CAL && rngs.length && !rngs.some(r => r.from <= v[0] && v[1] <= r.to))
-    sync += '（見えている日の会議は未取り込み。「Claude で同期」で取り込めます）';
+  if(CAL && rngs.length && !rngs.some(r => r.from <= v[0] && v[1] <= r.to)){ sync += '（この範囲を取り込み中…）'; wkFetchRange(v); }
+  if(CAL_STATE && CAL_STATE.ok === false) sync += ' · <b>同期できていません：' + esc(CAL_STATE.error) + '</b>';
   if(pend) sync += ' · <b>未反映 ' + pend + '件</b>';
   $('.wk-sync', $('#week')).innerHTML = sync;
+}
+/* まだ取り込んでいない日を見たら、server にその週を取り込んでもらう。同じ範囲は1度だけ頼む */
+const wkAsked = new Set();
+let wkFetchTimer = 0;
+function wkFetchRange(v){
+  const key = v[0] + ':' + v[1];
+  if(wkAsked.has(key)) return;
+  clearTimeout(wkFetchTimer);
+  wkFetchTimer = setTimeout(async () => {   /* スクロールが止まってから */
+    wkAsked.add(key);
+    try{ await calApi('refresh', {dates: v}); await loadCalendar(); }catch(e){ toast(e.message); }
+  }, 600);
 }
 /* 先頭から left 日目が見えるように、足りなければ4週ずつ前後に足して描画し直す。足したら true */
 function wkExtend(left){
@@ -3809,7 +3896,7 @@ $('#week').addEventListener('scroll', e => {
   if(!sc.classList || !sc.classList.contains('wk-scroll')) return;
   wkPos = {left: sc.scrollLeft / wkDW, top: sc.scrollTop};
   wkLabel();
-  if(!wkDrag && !wkResize) wkExtend(wkPos.left);   /* ドラッグ中に描画し直すと掴んでいるものが消える */
+  if(!wkDrag && !wkResize && !wkSel) wkExtend(wkPos.left);   /* ドラッグ中に描画し直すと掴んでいるものが消える */
 }, true);
 let wkResizeRaf = 0;
 window.addEventListener('resize', () => {
@@ -3871,14 +3958,55 @@ week.addEventListener('click', e => {
   if(b){
     const a = b.dataset.wk;
     if(a === 'prev' || a === 'next' || a === 'now'){ wkGo(a); return; }
+    if(a === 'new'){ calEdit(null, calNewSlot()); return; }
     if(a === 'backlog') wkBacklogOpen = !wkBacklogOpen;
     else if(a === 'sync'){ startSync(); return; }
     renderWeek(); return;
   }
   if(e.target.closest('[data-rs]')) return;   /* 長さを変えた直後のクリックで詳細を開かない */
+  const mt = e.target.closest('[data-mid]');
+  if(mt){ calOpen(mt.dataset.mid); return; }
   const it = e.target.closest('[data-wt]');
   const u = it && unitById(it.dataset.wt);
   if(u){ select(u.t.id); renderWeek(); }      /* サブタスクでも親の詳細を開く */
+});
+/* 日の空いているところを押してドラッグすると、その幅で予定（会議かタスク）を作る。動かさずに離せば30分 */
+let wkSel = null;      // {day, a, b, y, g}  a = 押した時刻（分）、b = いまの時刻（分）
+const wkSelMin = (day, y) => {
+  const r = day.getBoundingClientRect();
+  return Math.max(WK_START_H * 60, Math.min(WK_START_H * 60 + (y - r.top) / WK_PX_H * 60, WK_END_H * 60));
+};
+const wkSelRange = s => {
+  const lo = Math.min(s.a, s.b), hi = Math.max(s.a, s.b);
+  const st = Math.floor(lo / WK_SNAP) * WK_SNAP;
+  return [st, Math.min(Math.max(Math.ceil(hi / WK_SNAP) * WK_SNAP, st + WK_SNAP), WK_END_H * 60)];
+};
+week.addEventListener('mousedown', e => {
+  if(e.button !== 0 || !e.target.classList.contains('wk-day')) return;
+  e.preventDefault();   /* 文字が選択されないように */
+  const day = e.target, a = wkSelMin(day, e.clientY);
+  const g = document.createElement('div');
+  g.className = 'wk-ghost wk-sel';
+  day.appendChild(g);
+  wkSel = {day, a, b: a, y: e.clientY, g, moved: false};
+});
+document.addEventListener('mousemove', e => {
+  if(!wkSel) return;
+  wkSel.b = wkSelMin(wkSel.day, e.clientY);
+  if(Math.abs(e.clientY - wkSel.y) > 4) wkSel.moved = true;
+  if(!wkSel.moved) return;
+  const [s, en] = wkSelRange(wkSel);
+  Object.assign(wkSel.g.style, {top: yOf(s) + 'px', height: Math.max(yOf(en) - yOf(s) - 2, 14) + 'px'});
+  wkSel.g.textContent = toHM(s) + '–' + toHM(en);
+});
+document.addEventListener('mouseup', () => {
+  if(!wkSel) return;
+  const sel = wkSel; wkSel = null;
+  sel.g.remove();
+  let s, en;
+  if(sel.moved) [s, en] = wkSelRange(sel);
+  else{ s = Math.min(Math.floor(sel.a / WK_SNAP) * WK_SNAP, WK_END_H * 60 - 30); en = s + 30; }
+  calEdit(null, {date: sel.day.dataset.date, start: toHM(s), end: toHM(en)});
 });
 let wkResize = null;   // {u, blk, day, start, mins, max}
 week.addEventListener('mousedown', e => {
@@ -3975,11 +4103,10 @@ week.addEventListener('drop', e => {
   const day = e.target.closest('.wk-day'), bar = e.target.closest('[data-wbar]');
   e.preventDefault();
   if(wkDrag.ev){
+    const ev = wkDrag.ev;
     if(day){
       const {start, dur} = wkDropStart(day, e);
-      S.eventMoves[wkDrag.ev] = {date: day.dataset.date, start: toHM(start), end: toHM(Math.min(start + dur, 24 * 60 - 1)),
-                                 setAt: new Date().toISOString()};
-      save(); renderWeek();
+      calMove(ev, day.dataset.date, toHM(start), toHM(Math.min(start + dur, 24 * 60 - 1)));
     }
     wkDrag = null; wkClearDrop(); return;
   }
@@ -3988,6 +4115,375 @@ week.addEventListener('drop', e => {
   else if(u && bar && uObj(u).schedule) setSchedule(u, null);
   wkDrag = null; wkClearDrop();
 });
+
+/* =========================================================================
+   会議の操作 — 詳細を見る・作る・変える・消す・出欠を返す
+   server.py の /api/cal/*（gcal.py）が Google カレンダーを直接操作し、その場で calendar.json を取り直す。
+   参加者がいる会議を作る・変える・消すときは、毎回「参加者に通知するか」を聞く
+   ========================================================================= */
+let CAL_ROOMS = null, CAL_PEOPLE = null;
+let calSeq = 0;   /* 開くたびに増やす。読み込み中に別の画面を開いたら、遅れて届いた結果は捨てる */
+async function calApi(path, body){
+  try{
+    const r = await fetch('/api/cal/' + path, body === undefined ? {cache: 'no-store'}
+      : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    const j = await r.json();
+    if(j.ok === false) throw new Error(j.error || 'カレンダーの操作に失敗しました');
+    return j;
+  }catch(e){
+    throw new Error(e.message === 'Failed to fetch' ? 'サーバーにつながりません。server.py が動いているか確認してください' : e.message);
+  }
+}
+async function calLists(){
+  if(!CAL_ROOMS) CAL_ROOMS = (await calApi('rooms')).rooms;
+  if(!CAL_PEOPLE) calApi('people').then(j => { CAL_PEOPLE = j.people; }).catch(() => {});
+}
+const calName = em => { const p = (CAL_PEOPLE || []).find(x => x.email === em); return p && p.name || em.replace(/@leverages\.jp$/, ''); };
+/* 「＋ 会議」の既定。今日を見ていれば次の30分刻み。今日が終わっていたり先の週を見ていたりすれば、
+   その先で最初の平日の10時（過去の日にはしない） */
+function calNewSlot(){
+  const v = wkVisible(), today = todayISO();
+  if(!v || (v[0] <= today && today <= v[1])){
+    const n = new Date(), m = Math.max(WK_START_H * 60, Math.ceil((n.getHours() * 60 + n.getMinutes()) / 30) * 30);
+    if(m + 30 <= WK_END_H * 60) return {date: today, start: toHM(m), end: toHM(m + 30)};
+  }
+  let d = v && v[0] > today ? v[0] : addDays(today, 1);
+  while([0, 6].includes(new Date(d + 'T00:00').getDay())) d = addDays(d, 1);
+  return {date: d, start: '10:00', end: '10:30'};
+}
+/* 参加者に通知するかを聞く。'all' / 'none' / null（やめる） */
+function calAskNotify(verb){
+  return new Promise(res => {
+    const box = document.createElement('div');
+    box.innerHTML = '<div class="veil" style="z-index:55"><div class="modal" style="width:min(420px,100%)">' +
+      '<div class="mo-head">参加者に通知しますか</div>' +
+      '<div class="mo-body"><p class="hint" style="margin:0">' + esc(verb) + 'ことを、参加者にメールで知らせるかを選んでください。</p></div>' +
+      '<div class="mo-foot"><button class="btn" data-n="">戻る</button><button class="btn" data-n="none">通知しない</button>' +
+      '<button class="btn pri" data-n="all">通知する</button></div></div></div>';
+    document.body.appendChild(box);
+    box.addEventListener('click', e => {
+      const b = e.target.closest('[data-n]'); if(!b) return;
+      box.remove(); res(b.dataset.n || null);
+    });
+  });
+}
+async function calAfter(msg){
+  await loadCalendar();
+  toast(msg);
+}
+
+/* --- 詳細 --- */
+const RESP = {accepted: ['参加', '✓', 'ok'], tentative: ['未定', '?', 'mb'], declined: ['不参加', '✕', 'ng'], needsAction: ['未回答', '・', 'na']};
+/* 説明は Google 側で HTML になっていることがある。タグを落として、URL だけリンクにする */
+function calDesc(s){
+  const t = document.createElement('div');
+  t.innerHTML = String(s || '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|li)>/gi, '\n');
+  return esc(t.textContent.trim()).replace(/https?:\/\/[^\s<>"']+/g, u => '<a href="' + u + '" target="_blank" rel="noopener">' + u + '</a>');
+}
+async function calOpen(id){
+  const my = ++calSeq;
+  modal('読み込み中…', '<p class="hint">Google カレンダーから読んでいます</p>', '<button class="btn" onclick="closeModal()">閉じる</button>');
+  let d;
+  try{ d = await calApi('event?id=' + encodeURIComponent(id)); calLists().catch(() => {}); }
+  catch(e){ if(my !== calSeq || !$('#modalRoot').innerHTML) return; modal('開けませんでした', '<p class="hint">' + esc(e.message) + '</p>', '<button class="btn" onclick="closeModal()">閉じる</button>'); return; }
+  if(my !== calSeq || !$('#modalRoot').innerHTML) return;
+  /* 変えてよい会議は、開いたらすぐ編集できる画面にする。見るだけの画面は変えられない会議だけ */
+  if(d.canEdit && !d.task && !d.allDay){ calEdit(d); return; }
+  const when = d.allDay ? mdOf(d.date) + '（終日）'
+    : mdOf(d.date) + '（' + DOW[new Date(d.date + 'T00:00').getDay()] + '）' + d.start + '–' + d.end;
+  const ppl = d.attendees.map(a => '<li><span class="cd-r ' + (RESP[a.resp] || RESP.needsAction)[2] + '" title="' + (RESP[a.resp] || RESP.needsAction)[0] + '">' +
+      (RESP[a.resp] || RESP.needsAction)[1] + '</span>' + esc(a.name || calName(a.email)) +
+      (a.organizer ? '<small>主催</small>' : '') + (a.optional ? '<small>任意</small>' : '') + (a.self ? '<small>自分</small>' : '') + '</li>').join('');
+  const body =
+    '<div class="cd">' +
+      '<div class="cd-when">' + esc(when) + (d.recurring ? '<small>繰り返しの予定（変えるのはこの回だけ）</small>' : '') + '</div>' +
+      (d.meet ? '<a class="btn pri cd-meet" href="' + esc(d.meet) + '" target="_blank" rel="noopener">Google Meet に参加</a>' : '') +
+      '<div class="map">' +
+        (d.rooms.length ? '<span class="set-l">会議室</span><div>' + d.rooms.map(r => esc(r.name) +
+          (r.resp === 'declined' ? ' <b class="cd-warn">（予約できていません）</b>' : '')).join('、') + '</div>' : '') +
+        (d.location ? '<span class="set-l">場所</span><div>' + esc(d.location) + '</div>' : '') +
+        '<span class="set-l">主催</span><div>' + esc(d.organizer.self ? '自分' : (d.organizer.name || calName(d.organizer.email))) + '</div>' +
+        (d.task ? '' : '<span class="set-l">色</span>' + calColors(d.colorId, 'cdColors')) +
+      '</div>' +
+      (d.attendees.length ? '<div class="cd-h">参加者 ' + d.attendees.length + '人</div><ul class="cd-ppl">' + ppl + '</ul>' : '') +
+      (!d.canEdit && !d.task ? '<p class="hint" style="margin:14px 0 0">主催者が予定の変更を許可していないので、時刻や参加者は変えられません（色と出欠は変えられます）</p>' : '') +
+      (d.description ? '<div class="cd-h">説明</div><div class="cd-desc">' + calDesc(d.description) + '</div>' : '') +
+    '</div>';
+  const foot = calActionsHTML(d) + '<span class="spacer"></span>' + calLinkHTML(d) +
+    '<button class="btn" onclick="closeModal()">閉じる</button>';
+  modal(d.title || '（無題）', body, foot);
+  /* 色はその場で変える */
+  if($('#cdColors')) $('#cdColors').onclick = async e => {
+    const b = e.target.closest('[data-c]'); if(!b || b.classList.contains('on')) return;
+    $$('#cdColors button').forEach(x => x.classList.toggle('on', x === b));
+    const ev = CAL && CAL.events.find(x => x.id === d.id);
+    if(ev){ ev.colorId = b.dataset.c || null; renderWeek(); }
+    try{ await calApi('update', {id: d.id, colorId: b.dataset.c, notify: false}); d.colorId = b.dataset.c; loadCalendar(); }
+    catch(err){ toast(err.message); loadCalendar(); }
+  };
+  calBindActions(d);
+}
+/* 会議の画面の下に並べる「削除」と出欠。見るだけの画面と編集の画面で共通 */
+function calActionsHTML(d){
+  const me = d.attendees.find(a => a.self);
+  return (d.own && !d.task ? '<button class="btn cd-del" data-cd="del">削除</button>' : '') +
+    (me && !d.own ? '<div class="cd-rsvp">' + ['accepted', 'tentative', 'declined'].map(k =>
+      '<button class="btn' + (d.myResp === k ? ' on' : '') + '" data-rsvp="' + k + '">' + RESP[k][0] + '</button>').join('') + '</div>' : '');
+}
+const calLinkHTML = d => d.htmlLink ? '<a class="btn" href="' + esc(d.htmlLink) + '" target="_blank" rel="noopener">Google カレンダー</a>' : '';
+function calBindActions(d){
+  $('.mo-foot').onclick = async e => {
+    const b = e.target.closest('[data-cd],[data-rsvp]'); if(!b || b.disabled) return;
+    if(b.dataset.rsvp){
+      b.disabled = true;
+      try{ await calApi('rsvp', {id: d.id, response: b.dataset.rsvp}); closeModal(); calAfter('「' + RESP[b.dataset.rsvp][0] + '」で返しました'); }
+      catch(err){ b.disabled = false; toast(err.message); }
+      return;
+    }
+    if(b.dataset.cd === 'del'){
+      const others = d.attendees.some(a => !a.self);
+      const n = others ? await calAskNotify('会議を削除する') : (confirm('「' + (d.title || '（無題）') + '」を削除しますか') ? 'none' : null);
+      if(!n) return;
+      b.disabled = true;
+      try{ await calApi('delete', {id: d.id, notify: n === 'all'}); closeModal(); calAfter('会議を削除しました'); }
+      catch(err){ b.disabled = false; toast(err.message); }
+    }
+  };
+}
+
+/* --- 色 --- Google カレンダーの11色。色は自分のカレンダーでの見え方なので、誰の会議でも変えられる */
+const GCAL_COLOR_NAMES = {'1': 'ラベンダー', '2': 'セージ', '3': 'ブドウ', '4': 'フラミンゴ', '5': 'バナナ', '6': 'ミカン',
+                          '7': 'ピーコック', '8': 'グラファイト', '9': 'ブルーベリー', '10': 'バジル', '11': 'トマト'};
+function calColors(cur, id){
+  return '<div class="ce-colors"' + (id ? ' id="' + id + '"' : '') + '><button type="button" data-c="" class="def' + (!cur ? ' on' : '') + '">既定</button>' +
+    Object.entries(GCAL_COLORS).map(([k, c]) => '<button type="button" data-c="' + k + '" class="' + (cur === k ? 'on' : '') +
+      '" title="' + GCAL_COLOR_NAMES[k] + '" style="background:' + c + '"></button>').join('') + '</div>';
+}
+
+/* --- 作る・変える ---
+   d が null なら新しく作る。slot は {date, start, end}。新しく作るときは「会議」と「タスク」を切り替えられる */
+async function calEdit(d, slot){
+  const my = ++calSeq;
+  try{ await calLists(); }catch(e){ toast(e.message); return; }
+  if(my !== calSeq) return;
+  const v = d ? {title: d.title, date: d.date, start: d.start, end: d.end, description: d.description || '', colorId: d.colorId || '',
+                 attendees: d.attendees.filter(a => !a.self).map(a => a.email), room: (d.rooms[0] || {}).email || '', meet: !!d.meet}
+              : {title: '', date: slot.date, start: slot.start, end: slot.end, description: '', colorId: '', attendees: [], room: '', meet: true};
+  const projs = S.projects.filter(p => !isPage(p.id));
+  const defP = projById(UI.project) && !isPage(UI.project) ? UI.project : ((projs.find(p => p.name === INBOX_FALLBACK) || projs[0] || {}).id || '');
+  const declined = d ? d.rooms.filter(r => r.resp === 'declined') : [];
+  const body =
+    (d ? '<div class="ce-top">' +
+        (d.meet ? '<a class="btn pri" href="' + esc(d.meet) + '" target="_blank" rel="noopener">Google Meet に参加</a>' : '') +
+        '<span>主催 ' + esc(d.organizer.self ? '自分' : (d.organizer.name || calName(d.organizer.email))) + '</span>' +
+        (d.recurring ? '<span>繰り返しの予定（変えるのはこの回だけ）</span>' : '') +
+        (declined.length ? '<b class="cd-warn">' + esc(declined.map(r => r.name).join('、')) + ' は予約できていません</b>' : '') +
+      '</div>'
+      : '<div class="set-tabs ce-tabs" id="ceKind"><button data-k="meet" class="on">会議</button><button data-k="task">タスク</button></div>') +
+    '<div class="map ce">' +
+      '<span class="set-l">タイトル</span><input id="ceTitle" value="' + esc(v.title) + '" placeholder="名前">' +
+      '<span class="set-l">日時</span><div class="ce-when"><input type="date" id="ceDate" value="' + v.date + '">' +
+        '<input type="time" id="ceStart" step="900" value="' + v.start + '"><span>–</span>' +
+        '<input type="time" id="ceEnd" step="900" value="' + v.end + '"></div>' +
+      '<div class="ce-row ce-t" hidden><span class="set-l">プロジェクト</span><select id="ceProj">' +
+        projs.map(p => '<option value="' + esc(p.id) + '"' + (p.id === defP ? ' selected' : '') + '>' + esc(p.name) + '</option>').join('') +
+        '</select></div>' +
+      '<div class="ce-row ce-m"><span class="set-l">参加者</span><div><div class="ce-chips" id="ceChips"></div>' +
+        '<div class="ce-pp"><input id="cePeople" placeholder="名前かメールアドレスで探す" autocomplete="off">' +
+        '<div class="ce-sug" id="ceSug" hidden></div></div></div></div>' +
+      '<div class="ce-row ce-m"><span class="set-l">会議室</span><div><select id="ceRoom"></select>' +
+        '<div class="ce-note" id="ceRoomNote">本社24階。空きを調べています…</div></div></div>' +
+      '<div class="ce-row ce-m"><span class="set-l">Meet</span><label class="ce-chk"><input type="checkbox" id="ceMeet"' + (v.meet ? ' checked' : '') + '> Google Meet を付ける</label></div>' +
+      '<div class="ce-row ce-m"><span class="set-l">色</span>' + calColors(v.colorId, 'ceColors') + '</div>' +
+      '<div class="ce-row ce-m"><span class="set-l">説明</span><textarea id="ceDesc" rows="4">' + esc(v.description.replace(/<br\s*\/?>/gi, '\n')) + '</textarea></div>' +
+    '</div>';
+  modal(d ? (d.title || '（無題）') : '予定を作る', body,
+    d ? calActionsHTML(d) + '<span class="spacer"></span>' + calLinkHTML(d) +
+        '<button class="btn" data-close>閉じる</button><button class="btn pri" id="ceSave" disabled>保存</button>'
+      : '<button class="btn" data-close>キャンセル</button><button class="btn pri" id="ceSave">作る</button>');
+  /* 既存の会議は、何か変えるまで「保存」を押せない。変えたまま閉じようとしたら確かめる */
+  let dirty = !d;
+  const touch = () => { if(dirty) return; dirty = true; $('#ceSave').disabled = false; };
+  const tryClose = () => { if(d && dirty && !confirm('変更を保存せずに閉じますか')) return; closeModal(); };
+  { const vl = $('[data-veil]'), vn = vl.cloneNode(true);   /* modal() が付けた「外を押したら閉じる」を差し替える */
+    vl.replaceWith(vn);
+    vn.addEventListener('mousedown', e => { if(e.target === vn) tryClose(); }); }
+  $('[data-close]').onclick = tryClose;
+  $('.mo-body').addEventListener('input', e => { if(e.target.id !== 'cePeople') touch(); });
+  $('.mo-body').addEventListener('change', e => { if(e.target.id !== 'cePeople') touch(); });
+  if(d) calBindActions(d);
+  let kind = 'meet', colorId = v.colorId;
+  const atts = v.attendees.slice();
+  const busy = {};
+  /* 会議室の自動選択は、新しく作るときと、参加者を変えたときだけ（開いただけで部屋が変わらないように） */
+  let roomManual = !!v.room, roomMsg = '', autoRoom = !d;
+  if($('#ceKind')) $('#ceKind').onclick = e => {
+    const b = e.target.closest('[data-k]'); if(!b) return;
+    kind = b.dataset.k;
+    $$('#ceKind button').forEach(x => x.classList.toggle('on', x === b));
+    $$('.ce-m').forEach(x => x.hidden = kind !== 'meet');
+    $$('.ce-t').forEach(x => x.hidden = kind !== 'task');
+  };
+  $('#ceColors').onclick = e => {
+    const b = e.target.closest('[data-c]'); if(!b) return;
+    colorId = b.dataset.c;
+    $$('#ceColors button').forEach(x => x.classList.toggle('on', x === b));
+    touch();
+  };
+  /* 参加者のチップ。既存の会議では出欠（✓ ? ✕ ・）、その時間の空き（点）も出す */
+  const respOf = em => d && (d.attendees.find(a => a.email === em) || {}).resp;
+  const chips = () => {
+    $('#ceChips').innerHTML = atts.map((em, i) => {
+      const rs = RESP[respOf(em)];
+      return '<span class="ce-chip">' + (rs ? '<span class="cd-r ' + rs[2] + '" title="' + rs[0] + '">' + rs[1] + '</span>' : '') +
+        '<i class="ce-dot ' + (busy[em] || '') + '" title="' +
+        ({busy: 'この時間は予定あり', free: '空いている', unknown: '空きが見えない'}[busy[em]] || '') + '"></i>' + esc(calName(em)) +
+        '<button type="button" data-rm="' + i + '" title="外す">×</button></span>';
+    }).join('');
+  };
+  const add = raw => {
+    let em = String(raw || '').trim().toLowerCase();
+    if(!em) return;
+    if(!em.includes('@')){
+      const p = (CAL_PEOPLE || []).find(x => x.name && x.name.replace(/\s/g, '').includes(em.replace(/\s/g, '')));
+      em = p ? p.email : em + '@leverages.jp';
+    }
+    if(!atts.includes(em)){ atts.push(em); autoRoom = true; touch(); }
+    $('#cePeople').value = '';
+    sugHide(); chips(); check();
+  };
+  /* 参加者の候補。名前かメールの一部で絞り、上下キーと Enter でも選べる */
+  let sug = [], act = 0;
+  const sugHide = () => { $('#ceSug').hidden = true; sug = []; };
+  const sugShow = () => {
+    const q = $('#cePeople').value.trim().toLowerCase().replace(/\s/g, '');
+    if(!q){ sugHide(); return; }
+    sug = (CAL_PEOPLE || []).filter(p => !atts.includes(p.email) &&
+      ((p.name || '').replace(/\s/g, '').toLowerCase().includes(q) || p.email.includes(q))).slice(0, 8);
+    act = 0;
+    const box = $('#ceSug');
+    box.innerHTML = sug.length ? sug.map((p, i) => '<button type="button" data-i="' + i + '" class="' + (i === act ? 'act' : '') + '">' +
+        '<b>' + esc(p.name || p.email.split('@')[0]) + '</b><span>' + esc(p.email) + '</span></button>').join('')
+      : '<div class="ce-sug-none">' + (CAL_PEOPLE ? 'Enter でこのアドレスを足す' : '候補を読み込み中…') + '</div>';
+    box.hidden = false;
+  };
+  const sugAct = n => { act = (act + n + sug.length) % sug.length; $$('#ceSug button').forEach((b, i) => b.classList.toggle('act', i === act)); };
+  const people = $('#cePeople');
+  people.addEventListener('input', sugShow);
+  people.addEventListener('blur', () => setTimeout(sugHide, 150));
+  people.addEventListener('keydown', e => {
+    if(e.isComposing || e.keyCode === 229) return;
+    if(e.key === 'ArrowDown' && sug.length){ e.preventDefault(); sugAct(1); }
+    else if(e.key === 'ArrowUp' && sug.length){ e.preventDefault(); sugAct(-1); }
+    else if(e.key === 'Enter' || e.key === ','){ e.preventDefault(); add(sug.length ? sug[act].email : people.value); }
+    else if(e.key === 'Escape' && !$('#ceSug').hidden){ e.preventDefault(); e.stopPropagation(); sugHide(); }
+  });
+  $('#ceSug').addEventListener('mousedown', e => {
+    const b = e.target.closest('[data-i]'); if(!b) return;
+    e.preventDefault(); add(sug[+b.dataset.i].email);
+  });
+  $('#ceChips').onclick = e => {
+    const b = e.target.closest('[data-rm]');
+    if(b){ atts.splice(Number(b.dataset.rm), 1); autoRoom = true; touch(); chips(); check(); }
+  };
+  const rooms = () => {
+    const sel = $('#ceRoom'), cur = sel.value || v.room;
+    sel.innerHTML = '<option value="">なし</option>' + CAL_ROOMS.map(r => {
+      const st = busy[r.id], mine = d && d.rooms.some(x => x.email === r.id);
+      return '<option value="' + esc(r.id) + '"' + (st === 'busy' && !mine ? ' disabled' : '') + (cur === r.id ? ' selected' : '') + '>' +
+        esc(r.name) + (r.cap ? ' · ' + r.cap + '人' : '') + (st === 'busy' && !mine ? '（埋まっている）' : st === 'free' ? '（空き）' : '') + '</option>';
+    }).join('');
+  };
+  /* 他の人を招待したら、自動で会議室を選ぶ。2人以上（参加者＋自分）入れて空いている部屋のうち、小さいものから。
+     「〜専用」は選ばず、「〜優先」は後回し。自分で選んだら、それ以降は自動で変えない */
+  const pickRoom = () => {
+    if(roomManual || !autoRoom) return;
+    const sel = $('#ceRoom');
+    if(!atts.length){ sel.value = ''; roomMsg = ''; }
+    else{
+      const need = Math.max(2, atts.length + 1);
+      const c = CAL_ROOMS.filter(r => busy[r.id] === 'free' && (r.cap || 0) >= need && !/専用/.test(r.name))
+        .sort((a, b) => (/優先/.test(a.name) - /優先/.test(b.name)) || a.cap - b.cap || a.name.localeCompare(b.name));
+      sel.value = c.length ? c[0].id : '';
+      roomMsg = c.length ? '自動で選びました（' + need + '人以上で空いている部屋）' : '<b class="cd-warn">' + need + '人以上で空いている会議室がありません</b>';
+    }
+    if(typeof pkSync === 'function') pkSync(sel);
+  };
+  $('#ceRoom').addEventListener('change', () => { roomManual = true; roomMsg = ''; });
+  /* 日時や参加者を変えるたびに、会議室と参加者の空きを調べ直す */
+  let seq = 0, timer = 0;
+  const check = () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const date = $('#ceDate').value, s = $('#ceStart').value, e = $('#ceEnd').value;
+      if(!date || !s || !e || e <= s){ $('#ceRoomNote').textContent = '終わりは始まりより後にしてください'; return; }
+      const my = ++seq;
+      $('#ceRoomNote').textContent = '本社24階。空きを調べています…';
+      try{
+        const r = await calApi('freebusy', {date, start: s, end: e, emails: CAL_ROOMS.map(x => x.id).concat(atts), exceptId: d ? d.id : null});
+        if(my !== seq || !$('#ceRoom')) return;
+        for(const k in busy) delete busy[k];
+        Object.assign(busy, r.busy);
+        const free = CAL_ROOMS.filter(x => r.busy[x.id] === 'free').length;
+        rooms(); pickRoom(); chips();
+        $('#ceRoomNote').innerHTML = '本社24階。この時間に空いているのは ' + free + ' / ' + CAL_ROOMS.length + '室' + (roomMsg ? '<br>' + roomMsg : '');
+      }catch(err){ if(my === seq && $('#ceRoomNote')) $('#ceRoomNote').textContent = err.message; }
+    }, 300);
+  };
+  rooms(); chips(); check();
+  ['#ceDate', '#ceStart', '#ceEnd'].forEach(s => $(s).addEventListener('change', check));
+  /* 始まりを動かしたら、長さを保ったまま終わりも動かす */
+  let len = toMin(v.end) - toMin(v.start);
+  $('#ceStart').addEventListener('change', () => {
+    const s = $('#ceStart').value; if(!s) return;
+    $('#ceEnd').value = toHM(Math.min(toMin(s) + Math.max(len, 15), 24 * 60 - 1)); check();
+  });
+  $('#ceEnd').addEventListener('change', () => { len = toMin($('#ceEnd').value) - toMin($('#ceStart').value); });
+  if(!d) $('#ceTitle').focus();
+  $('#ceSave').onclick = async () => {
+    const date = $('#ceDate').value, start = $('#ceStart').value, end = $('#ceEnd').value;
+    if(!date || !start || !end || end <= start){ toast('終わりは始まりより後にしてください'); return; }
+    if(kind === 'task'){ calNewTask($('#ceTitle').value.trim(), $('#ceProj').value, date, start, end); return; }
+    if(people.value.trim()) add(sug.length ? sug[act].email : people.value);
+    const p = {title: $('#ceTitle').value.trim() || '（無題）', date, start, end,
+               attendees: atts, rooms: $('#ceRoom').value ? [$('#ceRoom').value] : [], meet: $('#ceMeet').checked,
+               description: $('#ceDesc').value, colorId};
+    const others = atts.length > 0 || (d && d.attendees.some(a => !a.self));
+    const n = others ? await calAskNotify(d ? '会議の内容を変えた' : '会議を作った') : 'none';
+    if(!n) return;
+    const btn = $('#ceSave'); btn.disabled = true; btn.textContent = '保存中…';
+    try{
+      if(d) await calApi('update', Object.assign({id: d.id, notify: n === 'all'}, p));
+      else await calApi('create', Object.assign({notify: n === 'all'}, p));
+      closeModal();
+      calAfter(d ? '会議を変えました' : '会議を作りました' + (p.rooms.length ? '（会議室も予約）' : ''));
+    }catch(err){ btn.disabled = false; btn.textContent = d ? '保存' : '作る'; toast(err.message); }
+  };
+}
+/* 選んだ時間でタスクを作る。工数はその長さ、期日はその日。カレンダーには次の同期で入る */
+function calNewTask(title, pid, date, start, end){
+  if(!title){ toast('タイトルを入れてください'); $('#ceTitle').focus(); return; }
+  const p = projById(pid); if(!p){ toast('プロジェクトを選んでください'); return; }
+  const t = addTask(p.id, ensureStatusSection(p, STATUS[1][1]).id, title);
+  if(!t) return;
+  t.due = date;
+  t.estimate = normEstimate((toMin(end) - toMin(start)) / 60);
+  t.schedule = {date, start, setAt: new Date().toISOString()};
+  save(); closeModal(); renderWeek(); renderSide(); renderList();
+  toast('「' + title + '」を ' + p.name + ' に作って置きました');
+}
+/* ドラッグで動かした会議を、その場でカレンダーに書く */
+async function calMove(id, date, start, end){
+  const e = CAL && CAL.events.find(x => x.id === id); if(!e) return;
+  const n = e.movable ? 'none' : await calAskNotify('会議の時刻を変えた');
+  if(!n){ renderWeek(); return; }
+  const old = {start: e.start, end: e.end};
+  e.start = date + 'T' + start + ':00+09:00'; e.end = date + 'T' + end + ':00+09:00';   /* 返事を待たずに動かして見せる */
+  if(S.eventMoves[id]){ delete S.eventMoves[id]; save(); }
+  renderWeek();
+  try{ await calApi('update', {id, date, start, end, notify: n === 'all'}); calAfter('会議の時刻を変えました'); }
+  catch(err){ Object.assign(e, old); renderWeek(); toast(err.message); }
+}
 
 /* =========================================================================
    inbox — 思いついたタスクの仮置き場
