@@ -776,8 +776,14 @@ button{cursor:pointer;background:none;border:0;padding:0}
   font-size:13px;font-weight:500;color:var(--ink);text-align:left}
 .ib-sec-h:hover{background:var(--hover)}
 .ib-sec-h span{font-size:12px;font-weight:400;color:var(--ink3);font-variant-numeric:tabular-nums}
-.ib-sec-h i{width:16px;color:var(--ink3);font-size:10px;font-style:normal;transition:transform .12s}
+.ib-sec-h i{width:16px;color:var(--ink3);font-size:10px;font-style:normal;transition:transform .18s ease-out}
 .ib-sec.fold .ib-sec-h i{transform:rotate(-90deg)}
+/* 開け閉めは高さを 0 ⇔ 中身の高さで動かす。grid の行の高さなら、中身の高さを測らずに伸び縮みさせられる */
+.ib-sec-b{display:grid;grid-template-rows:1fr;transition:grid-template-rows .18s ease-out}
+.ib-sec.fold .ib-sec-b{grid-template-rows:0fr}
+.ib-sec-b > div{min-height:0;overflow:hidden;transition:opacity .18s ease-out}
+.ib-sec.fold .ib-sec-b > div{opacity:0}
+@media (prefers-reduced-motion:reduce){.ib-sec-b,.ib-sec-b > div,.ib-sec-h i{transition:none}}
 .ib-rp{margin:8px 0 4px 6px;display:flex;flex-direction:column;gap:8px;max-width:760px}
 .ib-rp-st{font-size:12px;color:var(--ink3)}
 .ib-rp-st.warn{color:var(--amber)}
@@ -4858,7 +4864,10 @@ function renderInbox(el){
     const items = ibSecItems(k), fold = ibFold.has(k);
     return '<div class="ib-sec' + (fold ? ' fold' : '') + '">' +
       '<button class="ib-sec-h" data-ibfold="' + k + '"><i>▼</i>' + name + '<span>' + ibShown(k).length + '</span></button>' +
-      (fold ? '' : items.length ? items.map(rowHTML).join('') : '<div class="ib-none">' + none[k] + '</div>') +
+      /* 畳んでいても中身は描いておく（開くときに伸ばすため）。畳んでいる間は inert でキーやクリックを受けない */
+      '<div class="ib-sec-b"' + (fold ? ' inert' : '') + '><div>' +
+        (items.length ? items.map(rowHTML).join('') : '<div class="ib-none">' + none[k] + '</div>') +
+      '</div></div>' +
     '</div>';
   }).join('');
   const nSg = ibShown('task').filter(x => ibSuggest(x)).length;
@@ -5235,7 +5244,16 @@ list.addEventListener('click', e => {
   if(d.ibplan){ const x = inboxItem(d.ibplan); if(x) ibAskPlan(x); return; }
   if(d.ibcmgo){ ibSendComment(d.ibcmgo); return; }
   if(d.ibdel){ inboxDelete(d.ibdel); return; }
-  if(d.ibfold){ ibFold.has(d.ibfold) ? ibFold.delete(d.ibfold) : ibFold.add(d.ibfold); renderList(); return; }
+  if(d.ibfold){
+    /* 描き直すと動きが消えるので、その区切りのクラスだけ切り替える */
+    const k = d.ibfold, sec = b.closest('.ib-sec'), body = sec && sec.querySelector('.ib-sec-b');
+    ibFold.has(k) ? ibFold.delete(k) : ibFold.add(k);
+    if(!body){ renderList(); return; }
+    sec.classList.toggle('fold', ibFold.has(k));
+    body.inert = ibFold.has(k);
+    if(ibFold.has(k) && body.querySelector('.ib-row.cur')){ const L = ibList(); if(L.length) ibFocus(L[0].id); }
+    return;
+  }
   if(d.ibkind){ const x = inboxItem(d.id); if(x) ibSetKind(x, d.ibkind); return; }
   if(d.ibcopyrow){ ibCopyReply(d.ibcopyrow); return; }
   const row = e.target.closest('.ib-row');
