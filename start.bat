@@ -11,10 +11,13 @@ if not errorlevel 1 (
   exit /b
 )
 
-where python >nul 2>nul
-if errorlevel 1 goto nopython
+rem where python は Microsoft Store の入口にも当たるので、実際に動くかで確かめる。動かなければ py を使う
+set "PY="
+python --version >nul 2>nul && set "PY=python"
+if not defined PY py --version >nul 2>nul && set "PY=py"
+if not defined PY goto nopython
 
-python server.py --port %PORT%
+%PY% server.py --port %PORT%
 exit /b
 
 :nopython

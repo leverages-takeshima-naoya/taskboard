@@ -969,6 +969,17 @@ a.ev-src:hover{color:var(--accent);text-decoration:underline}
 .ev-none{font-size:12.5px;color:var(--ink3);padding:6px 0}
 .ev-new{align-self:flex-start;height:26px;padding:0 10px;border-radius:5px;color:var(--ink2);font-size:12.5px}
 .ev-new:hover{background:var(--hover);color:var(--ink)}
+/* ---------- 学び ---------- */
+.lr-week{border-top:1px solid var(--line2);padding-top:12px}
+.lr-h{font-size:12px;color:var(--ink3);font-weight:500;padding:8px 0 6px}
+.lr-wk{font-size:12px;color:var(--ink2);font-weight:500}
+.lr-text{width:100%;background:none;border:0;border-radius:5px;padding:5px 6px;font:inherit;font-size:13px;color:var(--ink);resize:vertical;line-height:1.7}
+.lr-text:hover{background:var(--hover)}
+.lr-text:focus{outline:none;background:var(--sunk)}
+.lr-cand{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--ink2);line-height:1.7}
+.lr-cand b{font-weight:600;color:var(--ink);margin-right:8px}
+.lr-ref summary{font-size:12px;color:var(--ink3);cursor:pointer;padding:2px 6px}
+.lr-ref .lr-cand{padding:4px 6px 0}
 /* ---------- ピッカー（標準の select・日付・数値の代わりのチップとメニュー） ---------- */
 .pk-src{display:none!important}
 .pk{height:22px;max-width:260px;padding:0 8px;border-radius:5px;background:var(--sunk);color:var(--ink2);
@@ -1158,8 +1169,10 @@ let ibAwakeN = 0, ibSnzOpen = false;
 const MIS_P = '~mission';
 /* サイドバーの「評価」を選んでいるときの UI.project */
 const EV_P = '~eval';
+/* サイドバーの「学び」を選んでいるときの UI.project */
+const LR_P = '~learn';
 /* inbox とミッションは、プロジェクトではない独立したページ */
-const isPage = pid => pid === INBOX_P || pid === MIS_P || pid === EV_P;
+const isPage = pid => pid === INBOX_P || pid === MIS_P || pid === EV_P || pid === LR_P;
 
 /* Slack リスト「task backlog_たけしま」の選択肢に合わせてある。
    セクション名がこのラベルと一致するとき、セクションとステータスは連動する。 */
@@ -1172,6 +1185,9 @@ const STATUS = [
 ];
 const statusByLabel = l => STATUS.find(s => s[1] === l);
 const PRIORITY = [['','—'],['high','高'],['mid','中'],['low','低']];
+/* タスクが効かせたい指標。1タスク1つ。選べるのは KPI_PROJECTS のプロジェクトだけ（名前で判定） */
+const KPI = ['DL数', '面談率', 'CV数', '順位・流入'];
+const KPI_PROJECTS = ['アプリ', 'オウンド'];
 
 /* Slack リストと同じ色名を使う。取り込みのときに向こうの割り当てをそのまま持ってくる。 */
 const COLORS = ['gray','brown','orange','yellow','green','cyan','blue','indigo','purple','pink','red'];
@@ -1259,6 +1275,15 @@ function normEpisode(x){
           note: String(x.note || x.action || ''),
           source: x.source && typeof x.source === 'object' ? {type: x.source.type || '', ref: x.source.ref || '', url: x.source.url || ''} : {type: 'manual', ref: '', url: ''}};
 }
+function normLearning(x){
+  return {id: x.id || uid('l_'), date: x.date || '', text: String(x.text || ''),
+          source: x.source && typeof x.source === 'object' ? {type: x.source.type || '', ref: x.source.ref || '', url: x.source.url || ''} : {type: 'manual', ref: '', url: ''}};
+}
+function normGrown(x){
+  return {id: x.id || uid('g_'), week: x.week || '', before: String(x.before || ''), after: String(x.after || ''),
+          evidence: String(x.evidence || ''), text: String(x.text || ''),
+          source: x.source && typeof x.source === 'object' ? {type: x.source.type || '', ref: x.source.ref || '', url: x.source.url || ''} : {type: 'manual', ref: '', url: ''}};
+}
 function blankState(){
   const pid = uid('p_');
   return {
@@ -1301,7 +1326,13 @@ function normalize(st){
        epSeen … episodes.json から取り込み済みの id */
     episodes: (Array.isArray(st.episodes) ? st.episodes : []).filter(x => x && x.item).map(normEpisode),
     epInbox: (Array.isArray(st.epInbox) ? st.epInbox : []).filter(x => x && x.item).map(normEpisode),
-    epSeen: (Array.isArray(st.epSeen) ? st.epSeen : []).slice(-2000)
+    epSeen: (Array.isArray(st.epSeen) ? st.epSeen : []).slice(-2000),
+    /* learnings … 貯めた学び。grInbox … Claude が出した「できるようになったこと」の候補のうち、まだ決めていないもの。
+       grown … 採用して自分の言葉で書いたもの（text）。lrSeen … learnings.json から取り込み済みの id */
+    learnings: (Array.isArray(st.learnings) ? st.learnings : []).filter(x => x && x.date).map(normLearning),
+    grInbox: (Array.isArray(st.grInbox) ? st.grInbox : []).filter(x => x && x.week).map(normGrown),
+    grown: (Array.isArray(st.grown) ? st.grown : []).filter(x => x && x.week).map(normGrown),
+    lrSeen: (Array.isArray(st.lrSeen) ? st.lrSeen : []).slice(-2000)
   };
   out.settings = normSettings(st.settings);
   out.projects = out.projects.map(p => ({
@@ -1341,6 +1372,7 @@ function normalize(st){
       completedAt: t.completedAt || null,
       prevStatus: STATUS.some(x => x[0] === t.prevStatus) ? t.prevStatus : '',
       mission: typeof t.mission === 'string' ? t.mission : '',   /* ミッション管理シートのミッション名 */
+      kpi: KPI.includes(t.kpi) ? t.kpi : '',
       /* inbox から移した Slack の依頼の記録（概要・方針・やりとり）。詳細で読むだけ */
       intakes: (Array.isArray(t.intakes) ? t.intakes : []).filter(d => d && typeof d === 'object'),
       order: typeof t.order === 'number' ? t.order : (n += 1000)
@@ -1765,6 +1797,10 @@ function renderSide(){
       <button class="pitem" data-p="${EV_P}" title="評価項目ごとのエピソード">
         <span class="swatch" style="background:var(--amber)"></span>
         <span class="nm">Competency</span><span class="ct${S.epInbox.length?' ib-ct':''}">${S.epInbox.length || ''}</span></button></div>
+    <div class="prow${UI.project===LR_P?' on':''}">
+      <button class="pitem" data-p="${LR_P}" title="週ごとの学びと、できるようになったこと">
+        <span class="swatch" style="background:var(--violet)"></span>
+        <span class="nm">Learning</span><span class="ct${S.grInbox.length?' ib-ct':''}">${S.grInbox.length || ''}</span></button></div>
     <div class="prow${UI.project==='*' && !inWeek?' on':''}">
       <button class="pitem" data-p="*">
         <span class="swatch" style="background:var(--ink3)"></span>
@@ -1835,6 +1871,12 @@ function renderTop(){
   $('#btnSync').innerHTML = IC_SYNC + (syncRunning() ? '同期中…（1〜2分）' : 'Claude で同期');
   $('#syncWhen').textContent = syncRunning() ? '' : syncWhen();
   $('#btnCollapse').hidden = UI.view !== 'list';
+  if(UI.project === LR_P){
+    t.value = 'Learning'; t.readOnly = true;
+    $('#chips').hidden = true; note.hidden = true;
+    $('#vswitch').hidden = true; $('#btnCollapse').hidden = true;
+    return;
+  }
   if(UI.project === EV_P){
     t.value = 'Competency'; t.readOnly = true;
     $('#chips').hidden = true; note.hidden = true;
@@ -2045,7 +2087,7 @@ function renderList(){
   if(isPage(pid)){
     el.hidden = false; $('#week').hidden = true;
     el.classList.remove('board-mode');
-    ({[INBOX_P]: renderInbox, [MIS_P]: renderMissions, [EV_P]: renderEval})[pid](el); return;
+    ({[INBOX_P]: renderInbox, [MIS_P]: renderMissions, [EV_P]: renderEval, [LR_P]: renderLearn})[pid](el); return;
   }
   el.hidden = UI.view === 'week';
   $('#week').hidden = UI.view !== 'week';
@@ -2184,6 +2226,8 @@ function renderDrawer(){
       <label>セクション</label><select data-act="d-sec">${secOpts}</select>
       <label>優先度</label><select data-act="d-pri">${prOpts}</select>
       <label>ミッション</label><select data-act="d-mis">${misOpts(t)}</select>
+      ${p && KPI_PROJECTS.includes(p.name) ? `<label>指標</label><select data-act="d-kpi">${['', ...KPI].map(v =>
+        `<option value="${esc(v)}"${(t.kpi || '') === v ? ' selected' : ''}>${v ? esc(v) : 'なし'}</option>`).join('')}</select>` : ''}
       <label>工数</label>${estFieldHTML(t)}
       <label>期日</label><input type="date" data-act="d-due" value="${esc(t.due)}">
       <label>参照リンク</label><input type="url" data-act="d-url" value="${esc(t.url)}" placeholder="Slack / ドキュメントの URL">
@@ -2202,7 +2246,7 @@ function renderDrawer(){
         <span class="spacer"></span>
         <button class="sub-add-go" data-act="subadd-go">追加</button>
       </div></div></div>
-    ${t.intakes.map(d => `<div class="dr-sec"><h4>Slack の依頼${t.intakes.length > 1 ? '：' + esc(d.title || '') : ''}</h4>
+    ${(t.intakes || []).map(d => `<div class="dr-sec"><h4>Slack の依頼${t.intakes.length > 1 ? '：' + esc(d.title || '') : ''}</h4>
       <div class="ib-dt ib-dt-ro">${ibLogHTML(d, d.talk, '')}</div></div>`).join('')}
     <div class="stamp">作成 ${esc(created)}${completed ? ' ／ 完了 ' + esc(completed) : ''}</div>`;
 }
@@ -2220,7 +2264,7 @@ function addTask(pid, sid, title){
   const t = {
     id: uid('t_'), projectId: pid, sectionId: sid, title,
     notes:'', status:'todo', priority:'', due:'', url:'', estimate: null,
-    subtasks:[], createdAt: new Date().toISOString(), completedAt: null,
+    subtasks:[], intakes:[], createdAt: new Date().toISOString(), completedAt: null,
     order: nextOrder(pid, sid)
   };
   S.tasks.push(t);
@@ -3187,6 +3231,7 @@ $('#drBody').addEventListener('change', e => {
   if(act === 'd-status'){ setStatus(t, v); save(); renderAll(); return; }
   if(act === 'd-pri'){ t.priority = v; save(); renderList(); return; }
   if(act === 'd-mis'){ t.mission = v; save(); renderSide(); return; }
+  if(act === 'd-kpi'){ t.kpi = v; save(); return; }
   if(act === 'subdone'){
     t.subtasks[+sub].done = e.target.checked;
     save(); renderList(); renderDrawer(); return;
@@ -3473,7 +3518,7 @@ async function loadCalendar(){
   if(a1 || a2) save();
   if(UI.view === 'week') renderWeek();
 }
-window.addEventListener('focus', () => { loadInbox(); loadDone(); loadMissions(); loadEval(); if(UI.view === 'week') loadCalendar(); });
+window.addEventListener('focus', () => { loadInbox(); loadDone(); loadMissions(); loadEval(); loadLearn(); if(UI.view === 'week') loadCalendar(); });
 /* カレンダーは server.py が保存の3秒後と3分ごとに同期する。週を開いている間は1分ごとに読み直す。
    カレンダーに未反映のタスクがあるときは、反映を早く見せるため10秒ごと */
 setInterval(() => { loadInbox(); loadDone(); ibWake(); }, 5 * 60 * 1000);
@@ -3526,7 +3571,7 @@ function pollSync(){
   syncTimer = setTimeout(async () => {
     try{ syncInfo = await (await fetch('/api/sync?ts=' + Date.now(), {cache: 'no-store'})).json(); }catch(e){}
     if(syncRunning()){ pollSync(); return; }
-    await loadCalendar(); await loadInbox(); await loadDone(); await loadMissions(); await loadEval();
+    await loadCalendar(); await loadInbox(); await loadDone(); await loadMissions(); await loadEval(); await loadLearn();
     renderTop();
     if(UI.view === 'week') renderWeek();
     showSyncPop();
@@ -3553,7 +3598,8 @@ function jobOutcome(info){
 const syncOutcome = () => jobOutcome(syncInfo);
 
 /* ページごとのボタン。ミッションの読み込みと評価エピソードの候補集めを、そのページから頼む */
-const JOB_NAMES = {auto: '同期', mission: 'ミッションの読み込み', eval: '評価エピソードの候補集め', plan: '依頼の方針づくり'};
+const JOB_NAMES = {auto: '同期', mission: 'ミッションの読み込み', eval: '評価エピソードの候補集め', plan: '依頼の方針づくり',
+                   grow: 'できるようになったことの候補出し'};
 const jobInfo = {};          // {job: server.py の /api/sync?job= の返事}
 const jobTimer = {};
 const jobRunning = job => !!(jobInfo[job] && jobInfo[job].state === 'running');
@@ -3578,7 +3624,7 @@ function pollJob(job){
   jobTimer[job] = setTimeout(async () => {
     try{ jobInfo[job] = await (await fetch('/api/sync?job=' + job + '&ts=' + Date.now(), {cache: 'no-store'})).json(); }catch(e){}
     if(jobRunning(job)){ pollJob(job); return; }
-    if(job === 'mission') await loadMissions(); else await loadEval();
+    if(job === 'mission') await loadMissions(); else if(job === 'grow') await loadLearn(); else await loadEval();
     renderList();
     const o = jobOutcome(jobInfo[job]);
     if(o) toast(o.ok ? JOB_NAMES[job] + 'が終わりました' : 'エラー：' + o.reason);
@@ -3589,7 +3635,7 @@ document.addEventListener('click', e => {
   startJob(b.dataset.job);
 });
 /* 開いたときに裏で動いていれば、終わるのを待つ */
-for(const job of ['mission', 'eval']) (async () => {
+for(const job of ['mission', 'eval', 'grow']) (async () => {
   try{ jobInfo[job] = await (await fetch('/api/sync?job=' + job + '&ts=' + Date.now(), {cache: 'no-store'})).json(); }catch(e){ return; }
   if(jobRunning(job)) pollJob(job);
 })();
@@ -4827,6 +4873,133 @@ list.addEventListener('input', e => {
   x[f] = e.target.value; save();
 });
 
+/* =========================================================================
+   学び — 週ごとの学びと「できるようになったこと」
+   learnings.json は Claude が learn.py で書く。学び（kind: learning）はセッションで竹島が「貯める」と
+   答えたものなので、そのまま学びに入れる。できるようになったこと（kind: grown）は候補なので受け箱に入れ、
+   採用したら自分の言葉で書き直す。どちらも tasks.json（S.learnings / S.grInbox / S.grown）に持つ
+   ========================================================================= */
+async function loadLearn(){
+  let doc = null;
+  try{
+    const r = await fetch('learnings.json?ts=' + Date.now(), {cache: 'no-store'});
+    if(r.ok) doc = await r.json();
+  }catch(e){}
+  const seen = new Set(S.lrSeen);
+  let nl = 0, ng = 0;
+  for(const it of (doc && Array.isArray(doc.items) ? doc.items : [])){
+    if(!it || !it.id || seen.has(it.id)) continue;
+    if(it.kind === 'learning' && it.date && it.text){ S.learnings.push(normLearning(it)); nl++; }
+    else if(it.kind === 'grown' && it.week && it.after){ S.grInbox.push(normGrown(it)); ng++; }
+    S.lrSeen.push(it.id); seen.add(it.id);
+  }
+  if(nl || ng){
+    S.lrSeen = S.lrSeen.slice(-2000); save();
+    toast([nl ? '学びが ' + nl + ' 件' : '', ng ? 'できるようになったことの候補が ' + ng + ' 件' : ''].filter(Boolean).join('、') + '届きました');
+  }
+  renderSide();
+  if(UI.project === LR_P) renderList();
+}
+/* 月曜始まりの週。返すのは月曜の YYYY-MM-DD */
+function mondayOf(iso){
+  const d = new Date(iso + 'T00:00');
+  d.setDate(d.getDate() - (d.getDay() + 6) % 7);
+  return isoOf(d);
+}
+const lrWeekLabel = wk => { const d = new Date(wk + 'T00:00'); return (d.getMonth() + 1) + '/' + d.getDate() + 'の週'; };
+function lrSourceHTML(src){
+  const s = src || {};
+  const label = {claude: 'Claude', task: 'タスク', learning: '学び', slack: 'Slack', memory: 'メモリ', manual: '手書き'}[s.type] || s.type || '';
+  if(!label && !s.ref) return '';
+  const text = esc(label + (s.ref ? '：' + s.ref : ''));
+  return s.url ? '<a class="ev-src" href="' + esc(s.url) + '" target="_blank" rel="noopener">' + text + '</a>' : '<span class="ev-src">' + text + '</span>';
+}
+function lrCandHTML(x){
+  return '<div class="lr-cand">' +
+    (x.before ? '<div><b>先週まで</b>' + esc(x.before) + '</div>' : '') +
+    '<div><b>今週</b>' + esc(x.after) + '</div>' +
+    (x.evidence ? '<div><b>根拠</b>' + esc(x.evidence) + '</div>' : '') + '</div>';
+}
+function renderLearn(el){
+  const thisWeek = mondayOf(isoOf(new Date()));
+  const weeks = [...new Set([thisWeek, ...S.learnings.map(x => mondayOf(x.date)), ...S.grown.map(x => x.week)])]
+    .sort().reverse();
+  const inbox = S.grInbox.map(x => '<div class="ev-card" data-lr="' + esc(x.id) + '">' +
+      '<div class="ev-line"><span class="lr-wk">' + esc(lrWeekLabel(x.week)) + '</span>' + lrSourceHTML(x.source) +
+        '<span class="ev-act"><button class="ev-ok" data-grok="' + esc(x.id) + '">採用</button>' +
+        '<button class="ev-no" data-grno="' + esc(x.id) + '" title="捨てる">' + IC_X + '</button></span></div>' +
+      lrCandHTML(x) + '</div>').join('');
+  const weekHTML = wk => {
+    const ls = S.learnings.filter(x => mondayOf(x.date) === wk);
+    const gs = S.grown.filter(x => x.week === wk);
+    return '<section class="lr-week"><div class="ev-h"><h3>' + esc(lrWeekLabel(wk)) + '</h3><span>学び ' + ls.length +
+        '件 · できるようになったこと ' + gs.length + '件</span></div>' +
+      '<div class="lr-h">学び</div>' +
+      (ls.length ? ls.map(x => '<div class="ev-card" data-lr="' + esc(x.id) + '"><div class="ev-line">' +
+          '<input type="date" data-lrf="date" value="' + esc(x.date) + '">' + lrSourceHTML(x.source) +
+          '<span class="ev-act"><button class="ev-no" data-lrdel="' + esc(x.id) + '" title="消す">' + IC_X + '</button></span></div>' +
+          '<textarea class="lr-text" data-lrf="text" rows="2" placeholder="学び">' + esc(x.text) + '</textarea></div>').join('')
+        : '<div class="ev-none">まだありません</div>') +
+      (wk === thisWeek ? '<button class="ev-new" data-lrnew="1">＋ 学びを書く</button>' : '') +
+      '<div class="lr-h">できるようになったこと</div>' +
+      (gs.length ? gs.map(x => '<div class="ev-card" data-lr="' + esc(x.id) + '">' +
+          '<div class="ev-line">' + lrSourceHTML(x.source) +
+          '<span class="ev-act"><button class="ev-no" data-lrdel="' + esc(x.id) + '" title="消す">' + IC_X + '</button></span></div>' +
+          '<textarea class="lr-text" data-lrf="text" rows="2" placeholder="自分の言葉で書く">' + esc(x.text) + '</textarea>' +
+          (x.after ? '<details class="lr-ref"><summary>Claude の候補</summary>' + lrCandHTML(x) + '</details>' : '') + '</div>').join('')
+        : '<div class="ev-none">まだありません</div>') +
+      (wk === thisWeek ? '<button class="ev-new" data-grnew="1">＋ できるようになったことを書く</button>' : '') +
+    '</section>';
+  };
+  el.innerHTML = '<div class="ev">' +
+    '<section><div class="ev-h"><h3>受け箱</h3><span>' +
+      (S.grInbox.length ? S.grInbox.length + '件・Claude が出した「できるようになったこと」の候補' : '新しい候補はありません') + '</span>' +
+      jobButton('grow', '今週の候補を出す') + '</div>' + inbox + '</section>' +
+    weeks.map(weekHTML).join('') +
+    '<div class="ib-hint">学びは、Claude とのセッションで「貯めますか？」に「はい」と答えたものが入ります。できるようになったことは、金曜に「今週の候補を出す」を押すと、その週の学び・完了したタスク・メモリから Claude が候補を出します。採用したら、候補を見ながら自分の言葉で書き直してください。</div>' +
+  '</div>';
+}
+function lrFind(id){
+  for(const arr of [S.learnings, S.grown, S.grInbox]){
+    const x = arr.find(y => y.id === id); if(x) return {x, arr};
+  }
+  return {};
+}
+list.addEventListener('click', e => {
+  const b = e.target.closest('button'); if(!b || UI.project !== LR_P) return;
+  const d = b.dataset;
+  if(d.grok){
+    const i = S.grInbox.findIndex(x => x.id === d.grok); if(i < 0) return;
+    S.grown.push(S.grInbox.splice(i, 1)[0]);
+    save(); renderSide(); renderList(); toast('採用しました。自分の言葉で書き直してください'); return;
+  }
+  if(d.grno || d.lrdel){
+    const id = d.grno || d.lrdel, {x, arr} = lrFind(id); if(!x) return;
+    const at = arr.indexOf(x); arr.splice(at, 1);
+    save(); renderSide(); renderList();
+    toast(d.grno ? '候補を捨てました' : '消しました', '元に戻す', () => { arr.splice(at, 0, x); save(); renderSide(); renderList(); });
+    return;
+  }
+  if(d.lrnew){
+    S.learnings.push(normLearning({date: isoOf(new Date()), source: {type: 'manual'}}));
+    save(); renderList(); return;
+  }
+  if(d.grnew){
+    S.grown.push(normGrown({week: mondayOf(isoOf(new Date())), source: {type: 'manual'}}));
+    save(); renderList(); return;
+  }
+});
+list.addEventListener('change', e => {
+  const f = e.target.dataset && e.target.dataset.lrf; if(f !== 'date') return;
+  const card = e.target.closest('[data-lr]'); const {x} = lrFind(card && card.dataset.lr); if(!x) return;
+  x.date = e.target.value; save(); renderList();
+});
+list.addEventListener('input', e => {
+  const f = e.target.dataset && e.target.dataset.lrf; if(f !== 'text') return;
+  const card = e.target.closest('[data-lr]'); const {x} = lrFind(card && card.dataset.lr); if(!x) return;
+  x.text = e.target.value; save();
+});
+
 /* 振り分け先（プロジェクト・親タスク）と期日・工数は、移すまで inbox の項目に持っておく。
    選びかけで画面を閉じても消えないようにするため。
    select・日付・数値の欄は、ピッカーがチップとメニューに見せ替える */
@@ -5843,7 +6016,7 @@ window.addEventListener('beforeunload', () => { try{ localStorage.setItem(LS_DAT
   applySettings();
   renderAll();
   loadCalendar();
-  loadInbox(); loadDone(); loadMissions(); loadEval();
+  loadInbox(); loadDone(); loadMissions(); loadEval(); loadLearn();
 })();
 </script>
 </body>

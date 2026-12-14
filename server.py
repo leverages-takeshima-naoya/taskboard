@@ -166,7 +166,7 @@ class Sync:
     TMP = ROOT / 'sync_tmp'
     # カレンダーは server.py 自身が同期する（gcal.loop）。Claude の calendar は手動の予備として残すが、auto には入れない。
     # 両方が同時に動くと、同じタスクの予定を二重に作るため
-    JOBS = {'auto': ['slack'], 'mission': ['mission'], 'eval': ['eval'], 'plan': ['plan']}
+    JOBS = {'auto': ['slack'], 'mission': ['mission'], 'eval': ['eval'], 'plan': ['plan'], 'grow': ['grow']}
     PARTS = {
         'calendar': {
             'skill': 'taskboard-calendar', 'ask': 'カレンダー同期をして。',
@@ -185,6 +185,11 @@ class Sync:
         'eval': {
             'skill': 'taskboard-eval', 'ask': '評価エピソードの候補を集めて。',
             'tools': ['Bash(python eval_sync.py:*)', 'mcp__claude_ai_Slack__slack_search_public_and_private']},
+        # 学びのページの「できるようになったこと」の候補。学びのページのボタンから動く
+        'grow': {
+            'skill': 'taskboard-grow', 'ask': '今週のできるようになったことの候補を出して。',
+            'tools': ['Bash(python learn.py context:*)', 'Bash(python learn.py grow:*)',
+                      'mcp__claude_ai_Slack__slack_search_public_and_private']},
         # inbox の依頼の方針と返信案。調べるのは読むだけの範囲。Slack への送信・下書きは許さない
         'plan': {
             'skill': 'taskboard-plan', 'ask': 'inbox の依頼の方針と返信案を出して。',
@@ -478,7 +483,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self._cal(gcal.handle_post, self.path.split('?')[0], body)
             return
         if self.path.split('?')[0] == '/api/sync':
-            # 本文の job で仕事を選ぶ（auto / mission / eval。無ければ auto）。
+            # 本文の job で仕事を選ぶ（auto / mission / eval / grow。無ければ auto）。
             # {"from": "YYYY-MM-DD", "to": "YYYY-MM-DD"} があれば、その週もカレンダーに取り込む（画面で見ている週）
             extra, job = None, 'auto'
             try:
